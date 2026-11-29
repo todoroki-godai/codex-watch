@@ -268,6 +268,8 @@ if [[ "$PATH" != "$ORIGINAL_PATH" ]]; then
   SANDBOX_ARGS+=(-c "$(python3 -c 'import json, os; print("shell_environment_policy.set.PATH=" + json.dumps(os.environ["PATH"], ensure_ascii=False).replace(chr(127), r"\u007f"))')")
 fi
 unset ORIGINAL_PATH
+# cdk の既定の置き場 ~/.cdk はサンドボックスで書けないため、書ける git の管理領域へ向ける。
+export CDK_HOME="${GIT_DIR_ABS:-$WORKDIR}/codex-cdk-home"
 
 # 確定したモデルを固定する。effort は未指定なら medium、空なら Codex の設定に従う。
 CODEX_CLI_ARGS=()
