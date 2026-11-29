@@ -35,6 +35,16 @@ elif '--git-common-dir' in sys.argv: print(os.environ['TEST_COMMON'])
 elif '--show-toplevel' in sys.argv: print(os.environ['TEST_WORK'])
 else: sys.exit(128)
 ''')
+    executable(fake / 'docker', '''import json,os,sys
+from pathlib import Path
+if os.environ.get('TEST_DOCKER_FAIL'): sys.exit(1)
+if os.environ.get('DOCKER_HOST'): print(os.environ['DOCKER_HOST']); sys.exit(0)
+config=Path(os.environ['DOCKER_CONFIG'])
+data=json.loads((config/'config.json').read_text())
+name=os.environ.get('DOCKER_CONTEXT') or data.get('currentContext','default')
+try: print((config/'contexts'/name).read_text())
+except OSError: sys.exit(1)
+''')
     executable(fake / 'aws', '''import json,os,sys
 from pathlib import Path
 with Path(os.environ['TEST_CALLS']).open('a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')
@@ -120,6 +130,7 @@ if policy.get('include_only'): shell={k:v for k,v in shell.items() if matches(k,
 r={'argv':sys.argv[1:], 'shell_keys_match':all(shell.get(k)==v for k,v in zip(names,expected)), 'shell_keys_absent':all(k not in shell for k in names), 'shell_prod_absent':not any(v.startswith('prod_DUMMY_') for v in shell.values()), 'keys_match':all(os.environ.get(k)==v for k,v in zip(names,expected)),
    'keys_absent':all(k not in os.environ for k in names),
    'env':{k:v for k,v in os.environ.items() if k.startswith('AWS_') and k not in names}}
+r['docker']={k:os.environ.get(k) for k in ('DOCKER_CONFIG','DOCKER_HOST','DOCKER_CONTEXT','PATH')}
 r.update(docs_match=all(shell.get(k)==v for k,v in zip(names,doc_values)),
          docs_absent=all(k not in shell for k in doc_names))
 # Only boolean observations persist; real CLI coverage is tested separately.
@@ -153,6 +164,9 @@ Path(os.environ['TEST_DONE']).touch()
             else: target.write_text(declaration)
         state = tmp_path / 'state'
         env = {k:v for k,v in os.environ.items() if not k.startswith(('AWS_', 'CODEX_', 'GH_', 'GITHUB_'))}
+        env.pop('DOCKER_HOST', None)
+        env.pop('DOCKER_CONTEXT', None)
+        env.pop('DOCKER_CONFIG', None)
         env.update(PATH=f'{fake}:{env["PATH"]}', HOME=str(tmp_path / 'home'),
                    CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
                    TEST_WORK=str(work), TEST_GITDIR=gitdir, TEST_COMMON=common, TEST_MODE=mode,
@@ -451,3 +465,88 @@ def test_docs_launch_real_export(launch):
     assert REAL_AWS, 'real AWS CLI required'
     child, fields, calls = launch(extra={'TEST_DOCS_MODE':'ok', 'TEST_REAL_AWS':REAL_AWS}, declaration='docs-ro')
     assert all(child['real_exports'].values()), child['real_exports']
+
+
+def test_docker_helper(tmp_path):
+    helper = ROOT / 'lib/docker-credential/docker-credential-codexecr'
+    fake = tmp_path / 'aws'
+    executable(fake, '''import os,sys
+from pathlib import Path
+Path(os.environ['CALL']).write_text(' '.join(sys.argv[1:]))
+if os.environ.get('FAIL'): sys.exit(1)
+print('fake-password')
+''')
+    env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ['PATH'], CALL=str(tmp_path/'call'))
+    registry = '669126230735.dkr.ecr.ap-northeast-1.amazonaws.com'
+    def run(op, value='', **extra):
+        return subprocess.run([str(helper), op], input=value, text=True, capture_output=True, env=env | extra)
+    result = run('get', registry+'\n')
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == {'ServerURL': registry, 'Username': 'AWS', 'Secret': 'fake-password'}
+    assert (tmp_path/'call').read_text() == 'ecr get-login-password --region ap-northeast-1'
+    (tmp_path/'call').unlink()
+    for value in [registry.replace('669126230735','682251233834'), registry.replace('ap-northeast-1','us-east-1'),
+                  'x'+registry, registry+'.evil', 'https://'+registry, registry+'/path', registry+':443',
+                  registry.upper(), registry+'.']:
+        result = run('get', value+'\n')
+        assert result.returncode != 0 and 'fake-password' not in result.stdout
+        assert 'credentials not found in native keychain' in result.stderr
+        assert not (tmp_path/'call').exists()
+    for op in ('store','erase'):
+        result = run(op, 'fake-password\n')
+        assert result.returncode == 0 and result.stdout == '' and result.stderr == ''
+        assert not (tmp_path/'call').exists()
+    assert json.loads(run('list').stdout) == {}
+    assert run('get', registry+'\n', FAIL='1').returncode != 0
+
+
+@pytest.mark.parametrize('case', ['current', 'named', 'host', 'failure'])
+def test_docker_environment(launch, tmp_path, case):
+    original = tmp_path/'original'
+    (original/'contexts').mkdir(parents=True)
+    (original/'config.json').write_text(json.dumps({'currentContext':'named'}))
+    (original/'contexts/named').write_text('unix:///fictional/docker.sock')
+    extra = {'DOCKER_CONFIG':str(original)}
+    if case == 'named': extra['DOCKER_CONTEXT'] = 'named'
+    if case == 'host': extra['DOCKER_HOST'] = 'unix:///other/docker.sock'
+    if case == 'failure': extra['TEST_DOCKER_FAIL'] = '1'
+    parent_env = dict(os.environ, **extra)
+    parent = subprocess.run([str(tmp_path/'bin/docker'), 'context', 'inspect'],
+                            env=parent_env, capture_output=True, text=True)
+    child, _, _ = launch(extra=extra)
+    env = child['docker']
+    config = Path(env['DOCKER_CONFIG'])
+    assert config != original and config.stat().st_mode & 0o777 == 0o700
+    text = (config/'config.json').read_text()
+    assert json.loads(text) == {'auths': {}, 'credsStore':'codexecr',
+                                'cliPluginsExtraDirs':[str(tmp_path/'home/.docker/cli-plugins')]}
+    assert all(secret not in text for secret in SECRETS)
+    assert env['PATH'].split(os.pathsep)[0] == str(ROOT/'lib/docker-credential')
+    if case == 'failure': assert env['DOCKER_HOST'] is None
+    else:
+        assert parent.returncode == 0
+        expected = parent.stdout.strip()
+        assert env['DOCKER_HOST'] == expected
+        resolved = subprocess.check_output([str(tmp_path/'bin/docker'), 'context', 'inspect'],
+                                           env={k:v for k,v in env.items() if v is not None}, text=True).strip()
+        assert resolved == expected
+        if case != 'host': assert env['DOCKER_CONTEXT'] is None
+
+
+@pytest.mark.parametrize('mode,declaration,extra', [('wrong',None,{}), ('export-fail',None,{}), ('ok','docs-ro',{'TEST_DOCS_MODE':'ok'})])
+def test_docker_disabled(launch, tmp_path, mode, declaration, extra):
+    original = str(tmp_path/'original')
+    child, _, _ = launch(mode=mode, declaration=declaration, extra=extra | {'DOCKER_CONFIG':original})
+    assert child['docker']['DOCKER_CONFIG'] == original
+    assert str(ROOT/'lib/docker-credential') not in child['docker']['PATH'].split(os.pathsep)
+
+
+def test_docker_absent(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('docker_prepare', ROOT/'lib/codex_impl_aws.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.delenv('DOCKER_HOST', raising=False)
+    monkeypatch.setattr(module.subprocess, 'run', lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(module.tempfile, 'tempdir', str(tmp_path))
+    assert 'DOCKER_HOST' not in module.prepare_docker()

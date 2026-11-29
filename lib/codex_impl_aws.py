@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 
@@ -106,6 +107,29 @@ def prepare(config, docs=False):
     return updates
 
 
+def prepare_docker():
+    """Preserve the caller's Docker endpoint before switching configuration."""
+    updates = {}
+    if 'DOCKER_HOST' not in os.environ:
+        try:
+            host = subprocess.run(
+                ['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                timeout=5, check=True).stdout.strip()
+            if host:
+                updates['DOCKER_HOST'] = host
+        except (OSError, subprocess.SubprocessError):
+            pass
+    directory = Path(tempfile.mkdtemp(prefix='codex-docker-'))
+    (directory / 'config.json').write_text(json.dumps({
+        'auths': {}, 'credsStore': 'codexecr',
+        'cliPluginsExtraDirs': [str(Path.home() / '.docker/cli-plugins')],
+    }))
+    updates['DOCKER_CONFIG'] = str(directory)
+    updates['PATH'] = str(Path(__file__).resolve().parent / 'docker-credential') + os.pathsep + os.environ.get('PATH', '')
+    return updates
+
+
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--check-config':
         check_codex_config(sys.argv[2])
@@ -118,6 +142,11 @@ if __name__ == '__main__':
         if name.startswith('CODEX_AWS_DOCS_'):
             del os.environ[name]
     updates = prepare(config, docs=docs)
+    if updates['CODEX_IMPL_AWS_STATE'] == 'dev-669126230735':
+        docker_updates = prepare_docker()
+        if 'DOCKER_HOST' in docker_updates:
+            print('unset DOCKER_CONTEXT')
+        updates.update(docker_updates)
     # The only eval input is generated statements with shlex-quoted values.
     for name in inherited_names:
         if name.startswith(('AWS_', 'CODEX_AWS_DOCS_')) and name.isidentifier() and name.isascii():
