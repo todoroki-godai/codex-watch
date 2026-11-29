@@ -473,7 +473,9 @@ def test_docker_helper(tmp_path):
     executable(fake, '''import os,sys
 from pathlib import Path
 Path(os.environ['CALL']).write_text(' '.join(sys.argv[1:]))
-if os.environ.get('FAIL'): sys.exit(1)
+if os.environ.get('FAIL'):
+    print('fake-password'); print('fake-password', file=sys.stderr); sys.exit(1)
+if os.environ.get('EMPTY'): sys.exit(0)
 print('fake-password')
 ''')
     env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ['PATH'], CALL=str(tmp_path/'call'))
@@ -497,7 +499,11 @@ print('fake-password')
         assert result.returncode == 0 and result.stdout == '' and result.stderr == ''
         assert not (tmp_path/'call').exists()
     assert json.loads(run('list').stdout) == {}
-    assert run('get', registry+'\n', FAIL='1').returncode != 0
+    for extra in ({'FAIL': '1'}, {'EMPTY': '1'}):
+        result = run('get', registry+'\n', **extra)
+        assert result.returncode != 0
+        assert 'fake-password' not in result.stdout + result.stderr
+        assert result.stdout == '' and result.stderr == 'credentials unavailable\n'
 
 
 @pytest.mark.parametrize('case', ['current', 'named', 'host', 'failure'])
