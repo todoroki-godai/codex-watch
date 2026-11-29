@@ -507,7 +507,7 @@ print('fake-password')
         assert result.stdout == '' and result.stderr == 'credentials unavailable\n'
 
 
-@pytest.mark.parametrize('case', ['current', 'named', 'host', 'failure', 'tcp'])
+@pytest.mark.parametrize('case', ['current', 'named', 'host', 'failure', 'tcp', 'host-tcp', 'host-ssh'])
 def test_docker_environment(launch, tmp_path, case):
     original = tmp_path/'original'
     (original/'contexts').mkdir(parents=True)
@@ -516,6 +516,8 @@ def test_docker_environment(launch, tmp_path, case):
     extra = {'DOCKER_CONFIG':str(original)}
     if case == 'named': extra['DOCKER_CONTEXT'] = 'named'
     if case == 'host': extra['DOCKER_HOST'] = 'unix:///other/docker.sock'
+    if case == 'host-tcp': extra['DOCKER_HOST'] = 'tcp://fictional:2375'
+    if case == 'host-ssh': extra['DOCKER_HOST'] = 'ssh://fictional'
     if case == 'failure': extra['TEST_DOCKER_FAIL'] = '1'
     parent_env = dict(os.environ, **extra)
     parent = subprocess.run([str(tmp_path/'bin/docker'), 'context', 'inspect'],
@@ -523,10 +525,10 @@ def test_docker_environment(launch, tmp_path, case):
     child, _, _ = launch(extra=extra)
     env = child['docker']
     path_overrides = [a for a in child['argv'] if a.startswith('shell_environment_policy.set.PATH=')]
-    if case == 'tcp':
+    if case in ('tcp', 'host-tcp', 'host-ssh'):
         assert path_overrides == []
         assert env['DOCKER_CONFIG'] == str(original)
-        assert env['DOCKER_HOST'] is None
+        assert env['DOCKER_HOST'] == extra.get('DOCKER_HOST')
         assert str(ROOT/'lib/docker-credential') not in env['PATH'].split(os.pathsep)
         return
     config = Path(env['DOCKER_CONFIG'])

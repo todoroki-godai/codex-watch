@@ -110,6 +110,8 @@ def prepare(config, docs=False):
 def prepare_docker():
     """Preserve the caller's Docker endpoint before switching configuration."""
     updates = {}
+    if 'DOCKER_HOST' in os.environ and not os.environ['DOCKER_HOST'].startswith('unix://'):
+        return {}
     if 'DOCKER_HOST' not in os.environ:
         try:
             host = subprocess.run(
