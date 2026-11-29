@@ -507,12 +507,12 @@ print('fake-password')
         assert result.stdout == '' and result.stderr == 'credentials unavailable\n'
 
 
-@pytest.mark.parametrize('case', ['current', 'named', 'host', 'failure'])
+@pytest.mark.parametrize('case', ['current', 'named', 'host', 'failure', 'tcp'])
 def test_docker_environment(launch, tmp_path, case):
     original = tmp_path/'original'
     (original/'contexts').mkdir(parents=True)
     (original/'config.json').write_text(json.dumps({'currentContext':'named'}))
-    (original/'contexts/named').write_text('unix:///fictional/docker.sock')
+    (original/'contexts/named').write_text('tcp://fictional:2375' if case == 'tcp' else 'unix:///fictional/docker.sock')
     extra = {'DOCKER_CONFIG':str(original)}
     if case == 'named': extra['DOCKER_CONTEXT'] = 'named'
     if case == 'host': extra['DOCKER_HOST'] = 'unix:///other/docker.sock'
@@ -522,6 +522,11 @@ def test_docker_environment(launch, tmp_path, case):
                             env=parent_env, capture_output=True, text=True)
     child, _, _ = launch(extra=extra)
     env = child['docker']
+    if case == 'tcp':
+        assert env['DOCKER_CONFIG'] == str(original)
+        assert env['DOCKER_HOST'] is None
+        assert str(ROOT/'lib/docker-credential') not in env['PATH'].split(os.pathsep)
+        return
     config = Path(env['DOCKER_CONFIG'])
     assert config != original and config.stat().st_mode & 0o777 == 0o700
     text = (config/'config.json').read_text()

@@ -117,6 +117,8 @@ def prepare_docker():
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                 timeout=5, check=True).stdout.strip()
             if host:
+                if not host.startswith('unix://'):
+                    return {}
                 updates['DOCKER_HOST'] = host
         except (OSError, subprocess.SubprocessError):
             pass
