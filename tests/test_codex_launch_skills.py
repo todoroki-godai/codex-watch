@@ -241,6 +241,13 @@ enabled = false
 def test_off_adds_no_skill_args(launch, kind):
     root, _, _, run, child = launch
     args = child(run(kind, "new-version", CODEX_SKILLS_FILTER="off"))["argv"]
+    if kind == "impl":
+        index = next(i for i, arg in enumerate(args) if arg.startswith('shell_environment_policy.set.PATH='))
+        assert tomllib.loads(args[index])['shell_environment_policy']['set']['PATH'] == (
+            f'{root}/wrapper/lib/docker-credential:{root}/fake-bin:{os.environ["PATH"]}'
+        )
+        assert args[index - 1] == '-c'
+        args = args[:index - 1] + args[index + 1:]
     common = ["exec", "-C", str(root / "project/nested")]
     options = ["-s", "read-only", "-m", "gpt-6.2-sol"] if kind == "review" else [
         "-c", 'default_permissions="codex-impl-dev"',
