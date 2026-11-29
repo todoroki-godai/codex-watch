@@ -265,7 +265,7 @@ AWS_ENV_UPDATES="$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib
 eval "$AWS_ENV_UPDATES"
 unset AWS_ENV_UPDATES
 if [[ "$PATH" != "$ORIGINAL_PATH" ]]; then
-  SANDBOX_ARGS+=(-c "$(python3 -c 'import json, os; print("shell_environment_policy.set.PATH=" + json.dumps(os.environ["PATH"], ensure_ascii=False))')")
+  SANDBOX_ARGS+=(-c "$(python3 -c 'import json, os; print("shell_environment_policy.set.PATH=" + json.dumps(os.environ["PATH"], ensure_ascii=False).replace(chr(127), r"\u007f"))')")
 fi
 unset ORIGINAL_PATH
 

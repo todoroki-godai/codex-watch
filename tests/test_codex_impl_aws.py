@@ -559,7 +559,7 @@ def test_docker_disabled(launch, tmp_path, mode, declaration, extra):
 
 
 def test_docker_path_toml_quoting(launch, tmp_path):
-    original_path = str(tmp_path/'bin') + os.pathsep + os.environ['PATH'] + ':space "quote" \\backslash 😀'
+    original_path = str(tmp_path/'bin') + os.pathsep + os.environ['PATH'] + ':space "quote" \\backslash 😀\x7f'
     child, _, _ = launch(extra={'PATH': original_path})
     override = next(a for a in child['argv'] if a.startswith('shell_environment_policy.set.PATH='))
     assert tomllib.loads(override)['shell_environment_policy']['set']['PATH'] == str(ROOT/'lib/docker-credential') + os.pathsep + original_path
