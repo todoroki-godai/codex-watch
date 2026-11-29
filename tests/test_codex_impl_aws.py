@@ -482,14 +482,15 @@ print('fake-password')
     registry = '669126230735.dkr.ecr.ap-northeast-1.amazonaws.com'
     def run(op, value='', **extra):
         return subprocess.run([str(helper), op], input=value, text=True, capture_output=True, env=env | extra)
-    result = run('get', registry+'\n')
-    assert result.returncode == 0
-    assert json.loads(result.stdout) == {'ServerURL': registry, 'Username': 'AWS', 'Secret': 'fake-password'}
-    assert (tmp_path/'call').read_text() == 'ecr get-login-password --region ap-northeast-1'
+    for value in (registry, registry+'\n'):
+        result = run('get', value)
+        assert result.returncode == 0
+        assert json.loads(result.stdout) == {'ServerURL': registry, 'Username': 'AWS', 'Secret': 'fake-password'}
+        assert (tmp_path/'call').read_text() == 'ecr get-login-password --region ap-northeast-1'
     (tmp_path/'call').unlink()
     for value in [registry.replace('669126230735','682251233834'), registry.replace('ap-northeast-1','us-east-1'),
                   'x'+registry, registry+'.evil', 'https://'+registry, registry+'/path', registry+':443',
-                  registry.upper(), registry+'.']:
+                  registry.upper(), registry+'.', registry+'\nsecond', registry+'\n\n', registry+'\x00']:
         result = run('get', value+'\n')
         assert result.returncode != 0 and 'fake-password' not in result.stdout
         assert 'credentials not found in native keychain' in result.stderr
