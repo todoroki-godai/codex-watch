@@ -522,7 +522,9 @@ def test_docker_environment(launch, tmp_path, case):
                             env=parent_env, capture_output=True, text=True)
     child, _, _ = launch(extra=extra)
     env = child['docker']
+    path_overrides = [a for a in child['argv'] if a.startswith('shell_environment_policy.set.PATH=')]
     if case == 'tcp':
+        assert path_overrides == []
         assert env['DOCKER_CONFIG'] == str(original)
         assert env['DOCKER_HOST'] is None
         assert str(ROOT/'lib/docker-credential') not in env['PATH'].split(os.pathsep)
@@ -534,6 +536,8 @@ def test_docker_environment(launch, tmp_path, case):
                                 'cliPluginsExtraDirs':[str(tmp_path/'home/.docker/cli-plugins')]}
     assert all(secret not in text for secret in SECRETS)
     assert env['PATH'].split(os.pathsep)[0] == str(ROOT/'lib/docker-credential')
+    assert len(path_overrides) == 1
+    assert tomllib.loads(path_overrides[0])['shell_environment_policy']['set']['PATH'] == env['PATH']
     if case == 'failure': assert env['DOCKER_HOST'] is None
     else:
         assert parent.returncode == 0
@@ -551,6 +555,14 @@ def test_docker_disabled(launch, tmp_path, mode, declaration, extra):
     child, _, _ = launch(mode=mode, declaration=declaration, extra=extra | {'DOCKER_CONFIG':original})
     assert child['docker']['DOCKER_CONFIG'] == original
     assert str(ROOT/'lib/docker-credential') not in child['docker']['PATH'].split(os.pathsep)
+    assert not any(a.startswith('shell_environment_policy.set.PATH=') for a in child['argv'])
+
+
+def test_docker_path_toml_quoting(launch, tmp_path):
+    original_path = str(tmp_path/'bin') + os.pathsep + os.environ['PATH'] + ':space "quote" \\backslash 😀'
+    child, _, _ = launch(extra={'PATH': original_path})
+    override = next(a for a in child['argv'] if a.startswith('shell_environment_policy.set.PATH='))
+    assert tomllib.loads(override)['shell_environment_policy']['set']['PATH'] == str(ROOT/'lib/docker-credential') + os.pathsep + original_path
 
 
 def test_docker_absent(tmp_path, monkeypatch):
