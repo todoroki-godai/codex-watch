@@ -490,10 +490,11 @@ print('fake-password')
     (tmp_path/'call').unlink()
     for value in [registry.replace('669126230735','682251233834'), registry.replace('ap-northeast-1','us-east-1'),
                   'x'+registry, registry+'.evil', 'https://'+registry, registry+'/path', registry+':443',
-                  registry.upper(), registry+'.', registry+'\nsecond', registry+'\n\n', registry+'\x00']:
+                  registry.upper(), registry+'.', registry+'\nsecond', registry+'\n\n', registry+'\x00',
+                  'public.ecr.aws']:
         result = run('get', value+'\n')
         assert result.returncode != 0 and 'fake-password' not in result.stdout
-        assert 'credentials not found in native keychain' in result.stderr
+        assert result.stdout == 'credentials not found in native keychain\n'
         assert not (tmp_path/'call').exists()
     for op in ('store','erase'):
         result = run(op, 'fake-password\n')
