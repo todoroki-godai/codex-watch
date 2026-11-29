@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 from codex_rollout import codex_sessions, find_rollout, records, session_from
 
-CLI_VERSION = "0.171.0"
+CLI_VERSION = "0.172.0"
 SCAN_TIMEOUT = 15
 PROBE_TIMEOUT = 120
 SYSTEM_CONFIG = Path("/etc/codex")

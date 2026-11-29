@@ -30,7 +30,7 @@ if args == ['--version']:
     if variant == 'version-exit-error':
         sys.exit(7)
     print('unknown' if variant == 'bad-version' else
-          'codex-cli 0.171.1' if variant == 'new-version' else 'codex-cli 0.171.0')
+          'codex-cli 0.172.1' if variant == 'new-version' else 'codex-cli 0.172.0')
 elif args[0] == 'exec':
     payload = {'argv': args, 'prompt': sys.stdin.read(),
                'cwd': os.getcwd(), 'codex_home': os.environ['CODEX_HOME'], 'executable': sys.argv[0]}
@@ -317,7 +317,7 @@ def assert_skip_state(root, result, reason):
 
 @pytest.mark.parametrize("kind", ["impl", "review"])
 @pytest.mark.parametrize(("variant", "version", "reason"), [
-    ("new-version", "0.171.1", "未検証の版"),
+    ("new-version", "0.172.1", "未検証の版"),
     ("bad-version", "版不明", "版を識別できません"),
     ("version-exit-error", "版不明", "版を識別できません"),
 ], ids=["new-version", "bad-version", "version-exit-error"])
@@ -626,7 +626,7 @@ def test_unreadable_directory_launches_without_filter(launch, kind):
             result = run(kind)
             assert configs(child(result)) == {}
             assert str(path) in result.stderr and "読み取り" in result.stderr
-            assert "0.171.0" in result.stderr and "codex --version" in result.stderr
+            assert "0.172.0" in result.stderr and "codex --version" in result.stderr
             assert result.stderr.startswith("警告:")
             assert len([line for line in result.stderr.splitlines() if "絞り込み" in line]) == 1
             assert_skip_state(root, result, "unverified_version")
@@ -670,7 +670,7 @@ def plan_probe(root, messages=None, **options):
 
 
 def version_file(root):
-    return root / "state/cli-versions/0.171.1.json"
+    return root / "state/cli-versions/0.172.1.json"
 
 
 def state_fields(root, result):
@@ -695,7 +695,7 @@ def test_newest_is_used_for_probe_and_launch(launch, kind):
     assert child(result)["executable"] == str(newer)
     assert state_fields(root, result)["codex_path"] == str(newer)
     assert json.loads((root / 'probe-calls').read_text().splitlines()[0])["executable"] == str(newer)
-    assert '0.171.0' in result.stderr and '0.171.1' in result.stderr
+    assert '0.172.0' in result.stderr and '0.172.1' in result.stderr
 
 
 @pytest.mark.parametrize("case,expected", [
@@ -775,7 +775,7 @@ def test_resolve_error_skips_only_bad_candidate(tmp_path, monkeypatch):
     monkeypatch.delenv("CODEX_WATCH_CODEX", raising=False)
     assert launcher.select_codex()[0] == str(good)
 
-def check_launch(root, result, child, status, count, *, version="0.171.1"):
+def check_launch(root, result, child, status, count, *, version="0.172.1"):
     observed = child(result)
     fields = state_fields(root, result)
     assert fields["cli_version"] == version
@@ -920,10 +920,10 @@ def test_autoverify_bypass(launch, mode):
     root, skill, _, run, child = launch
     skill("unlisted", "home/.codex/skills/unlisted/SKILL.md")
     variant, env, status, version = {
-        "verified": ("verified", {}, "on", "0.171.0"),
-        "filter-off": ("new-version", {"CODEX_SKILLS_FILTER": "off"}, "off", "0.171.1"),
+        "verified": ("verified", {}, "on", "0.172.0"),
+        "filter-off": ("new-version", {"CODEX_SKILLS_FILTER": "off"}, "off", "0.172.1"),
         "autoverify-off": ("new-version", {"CODEX_SKILLS_AUTOVERIFY": "off"},
-                           "skipped:unverified_version", "0.171.1"),
+                           "skipped:unverified_version", "0.172.1"),
     }[mode]
     observed = check_launch(root, run("impl", variant, **env), child, status, 1, version=version)
     assert ("memories" in configs(observed)) == (mode == "verified")
