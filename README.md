@@ -12,9 +12,13 @@
 | `codex-review <対象dir> <promptfile> [ラベル]` | レビュー発注（`-s read-only`）。detach して run id を返す |
 | `codex-impl <worktree> <promptfile> [ラベル]` | 実装発注（専用権限プロファイル）。linked worktree でなければ拒否 |
 | `codex-watch <run id>` | STALL / VERDICT / FILTERED / EXIT / OVERDUE / TIMEOUTを報告する見張り |
+| `wt-clean <repo絶対パス> [--dry-run]` | 本線入り済みで条件を満たす worktree を片付ける |
 | `codex-status <run id>` | 生存・経過・無音時間・判定行・ログ末尾を1画面で表示 |
 
 状態は `~/.codex-watch/<run id>.{log,report,state}` に残る。
+
+release の後は `wt-clean /path/to/repo --dry-run` で候補を確認し、`GH_TOKEN` を渡して `wt-clean /path/to/repo` を実行します。dry-run は fetch せず手元の参照を使います。24時間以内の更新、未追跡・未コミット、node_modules 以外の無視ファイルなどがある worktree は残します。
+`codex-impl` と `codex-review` は、作業先の空きが 10 GiB 未満なら起動しません。
 
 `CODEX_SUMMARY` の先頭60字以内に課題番号 `#N` を入れる（番号の無い仕事は `#0`）。無ければ起動しない。
 

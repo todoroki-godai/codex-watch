@@ -29,6 +29,23 @@
 #        （state の `log=` が指すファイル以外を渡された場合の素通りを塞ぐ最小限の対策。
 #        「run/session の同一性を証明する」までは踏み込まない＝別 issue 候補）
 
+check_workdir_disk_space() {
+  local available output
+  if output="$(LC_ALL=C df -Pk "$1" 2>/dev/null)"; then
+    available="$(printf '%s\n' "$output" | awk 'NR == 2 {print $4}')"
+  else
+    available=""
+  fi
+  if [[ ! "$available" =~ ^[0-9]+$ ]]; then
+    echo "警告: 空き容量を取得できません: $1" >&2
+    return 0
+  fi
+  if (( 10#$available < 10485760 )); then
+    echo "拒否: 空き容量が不足しています: ${available} KiB ($1)" >&2
+    return 2
+  fi
+}
+
 # 改行相当の文字を空白へ潰す（state は1行1キー形式のため、値に改行が混じると
 # 偽の行を注入できる）。「\n\r\t の3文字だけを列挙する」実装は、Python の
 # str.splitlines() が行境界とみなす別の文字（\v \f \x1c-\x1e \x85     等）を

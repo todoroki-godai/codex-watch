@@ -24,6 +24,8 @@ LABEL="${3:-review}"
 
 [[ "$WORKDIR" = /* ]] || { echo "対象ディレクトリは絶対パスで指定してください: $WORKDIR" >&2; exit 2; }
 [[ -d "$WORKDIR" ]] || { echo "対象ディレクトリがありません: $WORKDIR" >&2; exit 2; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_codex_common.sh"
+check_workdir_disk_space "$WORKDIR"
 [[ -f "$PROMPT_FILE" ]] || { echo "プロンプトファイルがありません: $PROMPT_FILE" >&2; exit 2; }
 
 # 巡の履歴の「種別」列（review.md / review-gate SKILL.md 正典）を必須化する。

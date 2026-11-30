@@ -35,6 +35,8 @@ LABEL="${3:-impl}"
 
 [[ "$WORKDIR" = /* ]] || { echo "作業先は絶対パスで指定してください: $WORKDIR" >&2; exit 2; }
 [[ -d "$WORKDIR" ]] || { echo "作業先がありません: $WORKDIR" >&2; exit 2; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_codex_common.sh"
+check_workdir_disk_space "$WORKDIR"
 [[ -f "$PROMPT_FILE" ]] || { echo "プロンプトファイルがありません: $PROMPT_FILE" >&2; exit 2; }
 
 
