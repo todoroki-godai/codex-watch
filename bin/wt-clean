@@ -16,6 +16,9 @@ def command(*args, cwd=None, env=None):
 def status(path):
     env = os.environ.copy()
     env['GIT_OPTIONAL_LOCKS'] = '0'
+    flags = command('git', '-C', path, 'ls-files', '-v', '-z', env=env)
+    if any(entry[:1].islower() or entry.startswith(b'S ') for entry in flags.split(b'\0') if entry):
+        return 'HIDDEN'
     data = command('git', '-C', path, 'status', '--porcelain', '-uall', '--ignored', env=env)
     for line in data.splitlines():
         if not line.startswith(b'!! '):

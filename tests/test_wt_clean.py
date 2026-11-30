@@ -123,3 +123,13 @@ def test_list_failure_is_not_zero_candidates(setup):
     result = subprocess.run([str(SCRIPT), str(repo), '--dry-run'], env=env, capture_output=True, text=True)
     assert result.returncode != 0
     assert 'TOTAL' not in result.stdout
+
+@pytest.mark.parametrize('flag', ['--assume-unchanged', '--skip-worktree'])
+def test_keep_hidden_tracked_changes(setup, flag):
+    repo, add, env, _ = setup
+    wt = add('hidden')
+    run('git', 'update-index', flag, 'tracked', cwd=wt)
+    (wt / 'tracked').write_text('hidden edit')
+    age(wt)
+    assert 'KEEP_HIDDEN' in clean(repo, env)
+    assert wt.exists()
