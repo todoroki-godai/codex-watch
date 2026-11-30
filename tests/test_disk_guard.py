@@ -26,7 +26,7 @@ def test_launcher_rejects_before_other_work(tmp_path, entry):
     df.write_text("#!/bin/sh\nprintf 'Filesystem blocks Used Available Capacity Mounted\\n/dev/x 10 0 123 0%% /\\n'\n")
     df.chmod(0o755)
     prompt = tmp_path / 'prompt'
-    prompt.write_text('x')
+    prompt.write_text('直しの出所: なし\n')
     env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ['PATH'], CODEX_WATCH_DIR=str(tmp_path / 'state'))
     result = subprocess.run([str(ROOT / 'bin' / entry), str(tmp_path), str(prompt)], capture_output=True, text=True, env=env)
     assert result.returncode == 2
