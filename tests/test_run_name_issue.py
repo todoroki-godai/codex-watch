@@ -78,7 +78,7 @@ def real_launch(request, tmp_path, fake_bin):
     home = tmp_path / 'home'
     home.mkdir()
     prompt = tmp_path / 'prompt'
-    prompt.write_text('直しの出所: なし\n点検:\n- 突き合わせ: 確認済\n'
+    prompt.write_text('直しの出所: なし\n見込み量: 1ファイル・1行\n点検:\n- 突き合わせ: 確認済\n'
                       '- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n')
     (tmp_path / 'gh-body').write_text('')
     # Stub -o as a real report and optionally keep the child alive until teardown.

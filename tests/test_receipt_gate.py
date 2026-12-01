@@ -7,7 +7,7 @@ import sys
 import pytest
 
 HELPER = Path(__file__).resolve().parents[1] / 'lib/receipt_gate.py'
-REVIEW = '直しの出所: レビュー\n受領①累計: 1\n受領②件数: 0\n受領③7段: ㋑\n'
+REVIEW = '直しの出所: レビュー\n受領①累計: 1\n受領②件数: 0\n受領③7段: ㋑\n見込み量: 1ファイル・1行\n'
 
 
 def run(tmp_path, body, entry='cc'):
@@ -43,3 +43,18 @@ def test_shared_guidance(tmp_path):
     cc = run(tmp_path, body, 'cc')
     assert codex.stderr == cc.stderr
     assert '出所を「レビュー…」に直し、受領の3行を書く必要があります。語で見ているだけ・言い換えは通る。調査・集計'.encode() in cc.stderr
+
+
+@pytest.mark.parametrize('entry', ['codex', 'cc'])
+@pytest.mark.parametrize('volume', ['', '見込み量: 1ファイル・1行\n見込み量: 2ファイル・2行',
+    ' 見込み量: 1ファイル・1行', '見込み量：1ファイル・1行',
+    '見込み量: ファイル・行', '見込み量: 1ファイル', '見込み量: 1行', '見込み量: なし', '見込み量: なし（　）'])
+def test_volume_reject(tmp_path, entry, volume):
+    result = run(tmp_path, '直しの出所: なし\n' + volume, entry)
+    assert result.returncode == 2 and '見込み量:' in result.stderr.decode()
+
+
+@pytest.mark.parametrize('entry', ['codex', 'cc'])
+@pytest.mark.parametrize('volume', ['見込み量: 16ファイル・90行', '見込み量: なし（調査のみ）'])
+def test_volume_pass(tmp_path, entry, volume):
+    assert run(tmp_path, '直しの出所: なし\n' + volume, entry).returncode == 0

@@ -35,7 +35,7 @@ def dispatch(tmp_path, fake_bin):
     work.mkdir()
     _init_git_repo(work)
     prompt = tmp_path / "prompt with spaces.md"
-    prompt.write_text("直しの出所: なし\n点検:\n- 突き合わせ: 済\n- 出所の付記: 済\n"
+    prompt.write_text("直しの出所: なし\n見込み量: 1ファイル・1行\n点検:\n- 突き合わせ: 済\n- 出所の付記: 済\n"
                       "- 直し残しの検索: 済\n- Must: 済\n")
     body = tmp_path / "body"
     body.write_text("gh fixture body\n")
@@ -134,9 +134,9 @@ def test_missing_model_preflight_exit_code(tmp_path):
 
 
 @pytest.mark.parametrize("body", [
-    "直しの出所: なし\n　日本語と `$(exit 99)`\n\n",
-    "直しの出所: なし\r\n依頼文はパッケージ全体の試験を明示的に求める",
-    f"直しの出所: なし\n{LOCAL_TEST_LINE}\n" + "詳細 " * 24_000 + "\n",
+    "直しの出所: なし\n見込み量: 1ファイル・1行\n　日本語と `$(exit 99)`\n\n",
+    "直しの出所: なし\r\n見込み量: 1ファイル・1行\r\n依頼文はパッケージ全体の試験を明示的に求める",
+    f"直しの出所: なし\n見込み量: 1ファイル・1行\n{LOCAL_TEST_LINE}\n" + "詳細 " * 24_000 + "\n",
 ], ids=["utf8-with-trailing-newlines", "crlf-without-final-newline", "large-with-existing-line"])
 def test_impl_prepends_local_test_line_to_child_stdin(dispatch, tmp_path, body):
     original = body.encode("utf-8")

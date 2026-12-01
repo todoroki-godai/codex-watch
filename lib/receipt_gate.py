@@ -48,6 +48,11 @@ def run(args):
             reason = 'レビュー由来の直しには [Must] だけを入れる。[Should] は依頼文から外して別課題の候補として頭の報告に並べる（~/.claude/rules/review-receipt.md）。語で見ているだけ・言い換えは通る'
         elif any(len(fields[key]) != 1 or not fields[key][0] for key in fields if key != '直しの出所'):
             reason = 'レビューの直しには、空でない受領の3行がそれぞれ1行必要です。'
+    if not reason:
+        volume = [line[len('見込み量:'):].strip() for line in body.splitlines() if line.startswith('見込み量:')]
+        if len(volume) != 1 or not (volume[0].startswith('なし') and volume[0][2:].strip().strip('（）()').strip() or
+                                    re.search(r'\d+\s*ファイル', volume[0]) and re.search(r'\d+\s*行', volume[0])):
+            reason = '見込み量は1行で書いてください。例: 見込み量: 16ファイル・90行、または 見込み量: なし（調査のみ）'
     if match:
         log = Path.home() / '.codex-watch' / 'receipt-gate-stops.log'
         stops = log.parent / 'receipt-gate-stops'
@@ -68,6 +73,9 @@ def run(args):
   except (OSError, UnicodeError, ValueError):
     reason = '依頼文の読取・写しの保存または停止ログの記録に失敗しました（UTF-8必須・NUL不可）。'
   if reason:
+    if reason.startswith('見込み量'):
+        print('拒否: ' + reason, file=sys.stderr)
+        return 2
     if reason.startswith('出所を「レビュー…」'):
         reason += '調査・集計・下書きなど直しでない依頼なら、該当する語を言い換え、受領の行は書かずに出し直してください。'
     print('拒否: ' + reason + """

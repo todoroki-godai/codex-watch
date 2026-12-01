@@ -13,7 +13,7 @@ from test_codex_impl_aws import executable
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
-SOURCE = '直しの出所: なし\n'
+SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\n'
 HASH_SUFFIX = ('\n同じかの確かめ（作った結果・写し・反映先が元と一致するか）は、両側を同じ並び・同じ形で要約したハッシュと件数の一致で済ませ、全件を読んで1件ずつ照合しない。ずれたときだけ中身を開いて差を探す。\n').encode()
 BROWSER = r'''
 import json, os, sys, time
