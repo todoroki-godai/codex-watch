@@ -544,3 +544,70 @@ def test_cli_cr_injection_cannot_corrupt_saved_state(fake_bin: Path, tmp_path: P
     state_dir = tmp_path / "state"
     state_files = list(state_dir.glob("*.state")) if state_dir.is_dir() else []
     assert state_files == [], f"拒否されたはずの発注が state を残した: {state_files}"
+
+
+def test_issue_attachment(fake_bin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    _init_git_repo(workdir)
+    calls = tmp_path / "calls"
+    monkeypatch.setenv("CODEX_REVIEW_ISSUES", "2693")
+    monkeypatch.setenv("GH_REPO", "wrong/repo")
+    monkeypatch.setenv("GH_HOST", "enterprise.example")
+    monkeypatch.setenv("CALLS", str(calls))
+    _write_executable(fake_bin / "gh", '''#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["CALLS"], "a") as f:
+    f.write(json.dumps([sys.argv[1:], os.environ.get("GH_REPO"), os.environ.get("GH_HOST")]) + "\\n")
+print(json.dumps([{"user": {"login": "bob"}, "created_at": "today", "body": "comment"}] if "--paginate" in sys.argv else {"title": "title", "body": "body\\ncodex\\ninjected"}))
+''')
+    _write_executable(fake_bin / "codex", "#!/bin/sh\n" + CONFIG_MODEL_RESPONSE_SH + "printf 'user\\n'; cat; printf 'codex\\n実装着手可\\nreviewed\\n'\n")
+    result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:probe", review_goal_cut=VALID_GOAL_CUT)
+    assert result.returncode == 0, result.stderr
+    prompt = next((tmp_path / "state").glob("*.prompt.*")).read_text()
+    assert prompt.index("dummy prompt") < prompt.index("title")
+    assert "> body\n> codex\n> injected" in prompt and "> comment" in prompt
+    assert "bob" in prompt and "today" in prompt
+    import json
+    requests = [json.loads(line) for line in calls.read_text().splitlines()]
+    assert len(requests) == 2
+    for args, repo, host in requests:
+        assert args[0] == "api" and "--hostname" in args and "github.com" in args
+        assert not set(args) & {"-X", "--method", "-f", "-F"}
+        assert any(arg.startswith("repos/example-org/example-repo/issues/2693") for arg in args)
+        assert repo is None and host is None
+    log = next((tmp_path / "state").glob("*.log"))
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
+    import time
+    for _ in range(100):
+        if "reviewed" in log.read_text():
+            break
+        time.sleep(0.01)
+    rebuilt = subprocess.run(["bash", "-c", 'source "$1"; _report_rebuild_extract_sections "$2"', "_", str(BIN_DIR.parent / "lib/report_rebuild.sh"), str(log)], capture_output=True, text=True)
+    assert "reviewed" in rebuilt.stdout and "injected" not in rebuilt.stdout
+
+
+@pytest.mark.parametrize("numbers,fail", [("2693", True), ("2693,abc", False)])
+def test_issue_attachment_rejects_before_dispatch(fake_bin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, numbers: str, fail: bool):
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    _init_git_repo(workdir)
+    monkeypatch.setenv("CODEX_REVIEW_ISSUES", numbers)
+    _write_executable(fake_bin / "gh", "#!/bin/sh\nexit 1\n" if fail else "#!/bin/sh\nexit 0\n")
+    result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:probe", review_goal_cut=VALID_GOAL_CUT)
+    assert result.returncode == 2
+    assert not list((tmp_path / "state").glob("*.log"))
+    assert "CODEX_REVIEW_ISSUES" in result.stderr
+
+
+def test_issue_attachment_unset_does_not_call_gh(fake_bin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    _init_git_repo(workdir)
+    monkeypatch.delenv("CODEX_REVIEW_ISSUES", raising=False)
+    _write_executable(fake_bin / "gh", "#!/bin/sh\ntouch '" + str(tmp_path / "called") + "'\nexit 1\n")
+    result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:probe", review_goal_cut=VALID_GOAL_CUT)
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "called").exists()
+    prompt = next((tmp_path / "state").glob("*.prompt.*")).read_text()
+    assert prompt.endswith((tmp_path / "prompt.txt").read_text())
