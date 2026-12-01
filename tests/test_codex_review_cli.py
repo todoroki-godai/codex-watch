@@ -571,6 +571,8 @@ print(json.dumps([{"user": {"login": "bob"}, "created_at": "today", "body": "com
     import json
     requests = [json.loads(line) for line in calls.read_text().splitlines()]
     assert len(requests) == 2
+    assert requests[0][0][-1].endswith("/issues/2693")
+    assert requests[1][0][-1].endswith("/issues/2693/comments")
     for args, repo, host in requests:
         assert args[0] == "api" and "--hostname" in args and "github.com" in args
         assert not set(args) & {"-X", "--method", "-f", "-F"}
@@ -593,7 +595,7 @@ def test_issue_attachment_rejects_before_dispatch(fake_bin: Path, tmp_path: Path
     workdir.mkdir()
     _init_git_repo(workdir)
     monkeypatch.setenv("CODEX_REVIEW_ISSUES", numbers)
-    _write_executable(fake_bin / "gh", "#!/bin/sh\nexit 1\n" if fail else "#!/bin/sh\nexit 0\n")
+    _write_executable(fake_bin / "gh", "#!/bin/sh\nexit 1\n" if fail else "#!/bin/sh\ncase \"$*\" in *--paginate*) echo '[]';; *) echo '{\"title\":\"ok\",\"body\":\"ok\"}';; esac\n")
     result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:probe", review_goal_cut=VALID_GOAL_CUT)
     assert result.returncode == 2
     assert not list((tmp_path / "state").glob("*.log"))
