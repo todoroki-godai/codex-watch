@@ -50,6 +50,8 @@ import sys
 try:
     expected = f'receipt-gate v1 pass sha256={hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()}\n'.encode()
     result = subprocess.run([sys.executable, sys.argv[1], '--entrypoint', 'codex', '--file', sys.argv[2]], stdout=subprocess.PIPE)
+    if result.returncode == 2:
+        sys.exit(2)
     if result.returncode != 0 or result.stdout != expected:
         print('拒否: 受領判定の起動または合格行の照合に失敗しました。', file=sys.stderr)
         sys.exit(2)

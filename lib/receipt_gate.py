@@ -52,7 +52,7 @@ def run(args):
         volume = [line[len('見込み量:'):].strip() for line in body.splitlines() if line.startswith('見込み量:')]
         if len(volume) != 1 or not (volume[0].startswith('なし') and volume[0][2:].strip().strip('（）()').strip() or
                                     re.search(r'\d+\s*ファイル', volume[0]) and re.search(r'\d+\s*行', volume[0])):
-            reason = '見込み量は1行で書いてください。例: 見込み量: 16ファイル・90行、または 見込み量: なし（調査のみ）'
+            reason = '見込み量: の行を、行頭・字下げなし・半角コロンで1行だけ書いてください。例: 見込み量: 16ファイル・90行（追加＋削除）／調べもの・読むだけは 見込み量: なし（理由）'
     if match:
         log = Path.home() / '.codex-watch' / 'receipt-gate-stops.log'
         stops = log.parent / 'receipt-gate-stops'
