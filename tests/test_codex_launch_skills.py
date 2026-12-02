@@ -131,11 +131,11 @@ def launch(tmp_path):
     executable(fake / "codex", FAKE_CODEX)
     executable(fake / "aws", """
 import json, sys
-if sys.argv[1] == 'sts':
-    print('669126230735')
+if 'get-caller-identity' in sys.argv:
+    print(json.dumps({'Account': '669126230735', 'Arn': 'arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/codex-impl'}))
 else:
-    print(json.dumps({'Version': 1, 'AccessKeyId': 'test', 'SecretAccessKey': 'test',
-                      'SessionToken': 'test', 'Expiration': '2099-01-02T03:04:05Z'}))
+    print(json.dumps({'Credentials': {'AccessKeyId': 'test', 'SecretAccessKey': 'test',
+                      'SessionToken': 'test', 'Expiration': '2099-01-02T03:04:05Z'}}))
 """)
     executable(fake / "gh", "raise SystemExit('unexpected GitHub call')")
     prompt = root / "prompt"
