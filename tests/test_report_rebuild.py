@@ -76,7 +76,7 @@ def test_first_verdict_section_keeps_later_verdict_sections(tmp_path):
     assert rg.check_receipt(SHA, HASH, text).status == 'ok'
 
 
-def test_finished_report_keeps_mtime_until_content_changes(tmp_path):
+def test_impl_report_keeps_mtime_until_content_changes(tmp_path):
     log = tmp_path / 'run.log'
     report = tmp_path / 'run.report'
     log.write_text('codex\n本文\nhook: done\n')
@@ -95,6 +95,7 @@ def test_finished_report_keeps_mtime_until_content_changes(tmp_path):
     before = report.stat().st_mtime_ns
     run('codex-status')
     assert report.stat().st_mtime_ns == before
+    assert not list(tmp_path.glob('run.report.rebuild.*'))
     log.write_text('codex\n本文\n追記\nhook: done\n')
     run('codex-status')
     assert report.read_text() == '本文\n追記'
