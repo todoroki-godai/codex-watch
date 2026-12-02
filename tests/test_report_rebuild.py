@@ -1,4 +1,5 @@
 """Report reconstruction with local synthetic codex logs; no CLI/LLM calls."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,3 +74,28 @@ def test_first_verdict_section_keeps_later_verdict_sections(tmp_path):
     assert text == body + '\n実装着手可\n後続'
     assert verdict == '設計修正要'
     assert rg.check_receipt(SHA, HASH, text).status == 'ok'
+
+
+def test_finished_report_keeps_mtime_until_content_changes(tmp_path):
+    log = tmp_path / 'run.log'
+    report = tmp_path / 'run.report'
+    log.write_text('codex\n本文\nhook: done\n')
+    report.write_text('末尾')
+    (tmp_path / 'run.state').write_text(
+        f'run_id=run\npid=2147483647\nlog={log}\nstarted_at=0\n')
+    env = {**os.environ, 'CODEX_WATCH_DIR': str(tmp_path)}
+    def run(command):
+        result = subprocess.run(['bash', str(ROOT / 'bin' / command), 'run'],
+                                env=env, capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+    assert 'EXIT:' in run('codex-watch')
+    assert report.read_text() == '本文'
+    os.utime(report, ns=(1_000_000_000, 1_000_000_000))
+    before = report.stat().st_mtime_ns
+    run('codex-status')
+    assert report.stat().st_mtime_ns == before
+    log.write_text('codex\n本文\n追記\nhook: done\n')
+    run('codex-status')
+    assert report.read_text() == '本文\n追記'
+    assert report.stat().st_mtime_ns > before

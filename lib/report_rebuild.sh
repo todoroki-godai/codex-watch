@@ -76,6 +76,10 @@ rebuild_report_if_needed() {
   local tmp
   tmp="$(mktemp "${report}.rebuild.XXXXXX")"
   printf '%s' "$combined" > "$tmp"
+  if cmp -s "$tmp" "$report"; then
+    rm "$tmp"
+    return 0
+  fi
   mv "$tmp" "$report"
   return 0
 }
