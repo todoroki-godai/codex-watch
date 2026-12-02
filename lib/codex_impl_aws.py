@@ -62,13 +62,14 @@ def prepare(config, docs=False):
                     '--role-arn', 'arn:aws:iam::670352692792:role/codex-readonly',
                     '--role-session-name', 'codex-impl', '--duration-seconds', '3600',
                     '--output', 'json'] if docs else
-                   ['aws', 'configure', 'export-credentials', '--format', 'process',
-                    '--profile', 'aws-updater-index-stg'])
+                   ['aws', 'sts', 'assume-role', '--profile', 'aws-updater-index-stg',
+                    '--role-arn', 'arn:aws:iam::669126230735:role/codex-readonly-dev',
+                    '--role-session-name', 'codex-impl', '--duration-seconds', '3600',
+                    '--output', 'json'])
         data = json.loads(subprocess.run(
             command, env=probe_env,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=True).stdout)
-        if docs:
-            data = data['Credentials']
+        data = data['Credentials']
         keys = {'AWS_ACCESS_KEY_ID': 'AccessKeyId',
                 'AWS_SECRET_ACCESS_KEY': 'SecretAccessKey', 'AWS_SESSION_TOKEN': 'SessionToken'}
         credentials = {name: data[field] for name, field in keys.items()}
@@ -86,14 +87,14 @@ def prepare(config, docs=False):
         identity_env.update(credentials)
         identity_env['AWS_IGNORE_CONFIGURED_ENDPOINT_URLS'] = 'true'
         account = subprocess.run(
-            ['aws', 'sts', 'get-caller-identity', *(['--output', 'json'] if docs else
-             ['--query', 'Account', '--output', 'text'])],
+            ['aws', 'sts', 'get-caller-identity', '--output', 'json'],
             env=identity_env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=30, check=True).stdout
-        identity = json.loads(account) if docs else {}
+        identity = json.loads(account)
         verified = (identity['Account'] == '670352692792' and
                     identity['Arn'].startswith('arn:aws:sts::670352692792:assumed-role/codex-readonly/')
-                    if docs else account.decode().strip() == '669126230735')
+                    if docs else identity['Account'] == '669126230735' and
+                    identity['Arn'].startswith('arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/'))
         if verified:
             # STS may take time; do not publish credentials that expired during it.
             if expiration <= dt.datetime.now(dt.timezone.utc):

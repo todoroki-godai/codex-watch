@@ -54,7 +54,7 @@ if 'export-credentials' in sys.argv and 'aws-updater-bc-dev' in sys.argv:
     print(json.dumps({'AccessKeyId':'admin_DUMMY_key','SecretAccessKey':'admin_DUMMY_secret','SessionToken':'admin_DUMMY_token','Expiration':'2099-01-02T03:04:05Z'})); sys.exit(0)
 if 'get-caller-identity' in sys.argv and os.environ.get('AWS_ACCESS_KEY_ID')=='admin_DUMMY_key':
     print(json.dumps({'Account':'670352692792','Arn':'arn:aws:sts::670352692792:assumed-role/AWSReservedSSO_AdministratorAccess_x/admin'})); sys.exit(0)
-if 'assume-role' in sys.argv or ('get-caller-identity' in sys.argv and os.environ.get('AWS_ACCESS_KEY_ID')=='DOCS_FAKE_KEY'):
+if ('assume-role' in sys.argv and 'aws-updater-bc-dev' in sys.argv) or ('get-caller-identity' in sys.argv and os.environ.get('AWS_ACCESS_KEY_ID')=='DOCS_FAKE_KEY'):
     Path(os.environ['TEST_DOCS_PROBE']).write_text(json.dumps(not any(k.startswith('CODEX_AWS_DOCS_') for k in os.environ)))
     assert not any(k.startswith('CODEX_AWS_DOCS_') for k in os.environ)
     if 'assume-role' in sys.argv:
@@ -77,10 +77,12 @@ if 'assume-role' in sys.argv or ('get-caller-identity' in sys.argv and os.enviro
     if docs=='arn-account': arn=arn.replace('670352692792', '682251233834')
     if docs=='sts-fail': sys.exit(1)
     print(json.dumps({'Account':account,'Arn':arn})); sys.exit(0)
-if sys.argv[1] != 'sts': assert sys.argv[-2:] == ['--profile','aws-updater-index-stg']
+if 'assume-role' in sys.argv:
+    assert sys.argv[sys.argv.index('--profile')+1]=='aws-updater-index-stg'
+    assert sys.argv[sys.argv.index('--role-arn')+1]=='arn:aws:iam::669126230735:role/codex-readonly-dev'
 assert 'AWS_ENDPOINT_URL_STS' not in os.environ
 mode=os.environ.get('TEST_MODE','ok')
-if sys.argv[1]=='sts':
+if 'get-caller-identity' in sys.argv:
     assert '--profile' not in sys.argv
     assert 'AWS_PROFILE' not in os.environ and 'AWS_DEFAULT_PROFILE' not in os.environ
     assert os.environ['AWS_SHARED_CREDENTIALS_FILE']=='/dev/null'
@@ -89,7 +91,9 @@ if sys.argv[1]=='sts':
     assert os.environ['AWS_SECRET_ACCESS_KEY']==('quote$(touch${IFS}' + os.environ['TEST_MARKER'] + ')' if mode=='injection' else 'secret_FAKE_SENTINEL')
     if mode=='sts-fail':
         print('secret_FAKE_SENTINEL',file=sys.stderr); sys.exit(1)
-    print('682251233834' if mode in ('wrong','rotated') else '669126230735'); sys.exit(0)
+    account='682251233834' if mode in ('wrong','rotated') else '669126230735'
+    role={'admin':'AWSReservedSSO_AdministratorAccess_x','other-role':'codex-readonly','prefix':'codex-readonly-dev-evil'}.get(mode,'codex-readonly-dev')
+    print(json.dumps({'Account':account,'Arn':'arn:aws:sts::669126230735:assumed-role/'+role+'/codex-impl'})); sys.exit(0)
 if mode=='export-fail':
     print('secret_FAKE_SENTINEL'); print('token_FAKE_SENTINEL',file=sys.stderr); sys.exit(1)
 v={'Version':1,'AccessKeyId':'AKIA_FAKE_SENTINEL','SecretAccessKey':'secret_FAKE_SENTINEL','SessionToken':'token_FAKE_SENTINEL','Expiration':'2099-01-02T03:04:05Z'}
@@ -98,7 +102,7 @@ if mode=='missing': del v['SessionToken']
 if mode=='bad-time': v['Expiration']='token_FAKE_SENTINEL'
 if mode=='injection': v['SecretAccessKey']="quote$(touch${IFS}" + os.environ['TEST_MARKER'] + ")"
 if mode=='malformed': print('{'); sys.exit(0)
-print(json.dumps(v))
+print(json.dumps({'Credentials':v}))
 ''')
     executable(fake / 'codex', '''import fnmatch,json,os,sys,tomllib
 from pathlib import Path
@@ -245,7 +249,10 @@ def test_positive_permissions_environment(launch):
     assert child['docs_absent']
     assert fields['aws'] == 'dev-669126230735'
     assert fields['aws_expiration'] == '2099-01-02T03:04:05+00:00'
-    assert len(calls) == 2
+    assert calls == [['sts', 'assume-role', '--profile', 'aws-updater-index-stg', '--role-arn',
+                      'arn:aws:iam::669126230735:role/codex-readonly-dev', '--role-session-name',
+                      'codex-impl', '--duration-seconds', '3600', '--output', 'json'],
+                     ['sts', 'get-caller-identity', '--output', 'json']]
     argv = child['argv']
     assert '-s' not in argv and '--sandbox' not in argv
     assert not any('sandbox_workspace_write' in a for a in argv)
@@ -282,14 +289,14 @@ def test_positive_permissions_environment(launch):
     assert fields['mode'] == 'workspace-write'
 
 
-@pytest.mark.parametrize('mode', ['wrong','sts-fail','export-fail','expired','missing','bad-time','malformed'])
+@pytest.mark.parametrize('mode', ['wrong','admin','other-role','prefix','sts-fail','export-fail','expired','missing','bad-time','malformed'])
 def test_failure_has_no_credentials(launch, mode):
     child, fields, calls = launch(mode)
     assert child['keys_absent']
     assert fields['aws'] == 'none' and fields['aws_expiration'] == ''
     assert child['env']['AWS_PROFILE'] == 'codex-dev'
     assert 'AWS_DEFAULT_PROFILE' not in child['env']
-    assert len(calls) == (2 if mode in ('wrong','sts-fail') else 1)
+    assert len(calls) == (2 if mode in ('wrong','admin','other-role','prefix','sts-fail') else 1)
 
 
 def test_export_is_data_not_shell(launch):
@@ -304,7 +311,7 @@ def test_rotated_profile_is_not_trusted(launch):
     child, fields, calls = launch('rotated')
     assert child['keys_absent']
     assert fields['aws'] == 'none' and fields['aws_expiration'] == ''
-    assert [call[0] for call in calls] == ['configure', 'sts']
+    assert [call[0] for call in calls] == ['sts', 'sts']
 
 
 @pytest.mark.parametrize('mode', ['ok','wrong'])
