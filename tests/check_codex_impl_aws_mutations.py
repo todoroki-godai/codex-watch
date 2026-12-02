@@ -34,6 +34,10 @@ cases = [
     ('leak-state', 'bin/codex-impl', '  echo "aws=$CODEX_IMPL_AWS_STATE"', '  echo "leaked=$AWS_SECRET_ACCESS_KEY"\n  echo "aws=$CODEX_IMPL_AWS_STATE"', 'positive_permissions'),
     ('leak-stderr', 'bin/codex-impl', 'unset AWS_ENV_UPDATES', 'echo "$AWS_ENV_UPDATES" >&2\nunset AWS_ENV_UPDATES', 'positive_permissions'),
     ('positive-equivalent', 'lib/codex_impl_aws.py', "== '669126230735'", "in ('669126230735',)", 'positive_permissions'),
+    ('dev-remove-arn', 'lib/codex_impl_aws.py', "identity['Arn'].startswith('arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/')", 'True', 'failure_has_no_credentials and admin'),
+    ('dev-prefix-collision', 'lib/codex_impl_aws.py', "assumed-role/codex-readonly-dev/'", "assumed-role/codex-readonly-dev'", 'failure_has_no_credentials and prefix'),
+    ('dev-arn-account', 'lib/codex_impl_aws.py', "identity['Arn'].startswith('arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/')", "'assumed-role/codex-readonly-dev/' in identity['Arn']", 'failure_has_no_credentials and arn-account'),
+    ('dev-export-head-profile', 'lib/codex_impl_aws.py', "['aws', 'sts', 'assume-role', '--profile', 'aws-updater-index-stg',\n                    '--role-arn', 'arn:aws:iam::669126230735:role/codex-readonly-dev',\n                    '--role-session-name', 'codex-impl', '--duration-seconds', '3600',\n                    '--output', 'json']", "['aws', 'configure', 'export-credentials', '--profile', 'aws-updater-index-stg', '--format', 'process']", 'positive_permissions'),
     ('docs-remove-account', 'lib/codex_impl_aws.py', "identity['Account'] == '670352692792'", 'True', 'docs_failure_never_falls_back and (669126230735 or 682251233834)'),
     ('docs-remove-arn', 'lib/codex_impl_aws.py', "identity['Arn'].startswith('arn:aws:sts::670352692792:assumed-role/codex-readonly/')", 'True', 'docs_failure_never_falls_back and admin'),
     ('docs-export-head-profile', 'lib/codex_impl_aws.py', "['aws', 'sts', 'assume-role', '--profile', 'aws-updater-bc-dev',\n                    '--role-arn', 'arn:aws:iam::670352692792:role/codex-readonly',\n                    '--role-session-name', 'codex-impl', '--duration-seconds', '3600',\n                    '--output', 'json']", "['aws', 'configure', 'export-credentials', '--profile', 'aws-updater-bc-dev', '--format', 'process']", 'docs_verified_credentials_and_aliases and ok'),
@@ -86,7 +90,7 @@ for name, filename, old, new, select in cases:
     original = (folder / filename).read_text()
     assert original.count(old) == (2 if name == 'accept-expired' else 6 if name == 'docs-template-dev-key' else 3 if filename == 'templates/codex-docs-ro.aws-config' else 1), (name, old)
     mutated = original.replace(old, new)
-    if name == 'docs-export-head-profile':
+    if name in ('docs-export-head-profile', 'dev-export-head-profile'):
         mutated = mutated.replace("data = data['Credentials']", "data = data.get('Credentials', data)")
     diff = ''.join(difflib.unified_diff(original.splitlines(True), mutated.splitlines(True), fromfile=filename, tofile=filename))
     assert diff and original != mutated

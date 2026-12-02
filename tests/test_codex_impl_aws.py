@@ -93,7 +93,8 @@ if 'get-caller-identity' in sys.argv:
         print('secret_FAKE_SENTINEL',file=sys.stderr); sys.exit(1)
     account='682251233834' if mode in ('wrong','rotated') else '669126230735'
     role={'admin':'AWSReservedSSO_AdministratorAccess_x','other-role':'codex-readonly','prefix':'codex-readonly-dev-evil'}.get(mode,'codex-readonly-dev')
-    print(json.dumps({'Account':account,'Arn':'arn:aws:sts::669126230735:assumed-role/'+role+'/codex-impl'})); sys.exit(0)
+    arn='arn:aws:sts::'+('682251233834' if mode=='arn-account' else '669126230735')+':assumed-role/'+role+'/codex-impl'
+    print(json.dumps({'Account':account,'Arn':arn})); sys.exit(0)
 if mode=='export-fail':
     print('secret_FAKE_SENTINEL'); print('token_FAKE_SENTINEL',file=sys.stderr); sys.exit(1)
 v={'Version':1,'AccessKeyId':'AKIA_FAKE_SENTINEL','SecretAccessKey':'secret_FAKE_SENTINEL','SessionToken':'token_FAKE_SENTINEL','Expiration':'2099-01-02T03:04:05Z'}
@@ -289,14 +290,14 @@ def test_positive_permissions_environment(launch):
     assert fields['mode'] == 'workspace-write'
 
 
-@pytest.mark.parametrize('mode', ['wrong','admin','other-role','prefix','sts-fail','export-fail','expired','missing','bad-time','malformed'])
+@pytest.mark.parametrize('mode', ['wrong','admin','other-role','prefix','arn-account','sts-fail','export-fail','expired','missing','bad-time','malformed'])
 def test_failure_has_no_credentials(launch, mode):
     child, fields, calls = launch(mode)
     assert child['keys_absent']
     assert fields['aws'] == 'none' and fields['aws_expiration'] == ''
     assert child['env']['AWS_PROFILE'] == 'codex-dev'
     assert 'AWS_DEFAULT_PROFILE' not in child['env']
-    assert len(calls) == (2 if mode in ('wrong','admin','other-role','prefix','sts-fail') else 1)
+    assert len(calls) == (2 if mode in ('wrong','admin','other-role','prefix','arn-account','sts-fail') else 1)
 
 
 def test_export_is_data_not_shell(launch):
