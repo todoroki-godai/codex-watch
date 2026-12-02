@@ -111,7 +111,7 @@ git revert --no-commit $(git rev-list --first-parent efe4aad..HEAD)
 - **`codex-impl` は共有 checkout への書き込みを拒否する**（未レビューのコードがそのまま動く状態を作らないため）。
   例外口は `CODEX_IMPL_ALLOW_MAIN=1`。
 - AWS は PJ の git 最上位にある `.claude/codex-aws-account`（1行 `docs-ro`）で切り替える。宣言の不正値・読取不能は起動を拒否する。
-  宣言なしの PJ は従来どおり dev（`669126230735`）の照合済み一時鍵だけを渡す。
+  宣言なしの PJ は `codex-readonly-dev` を assume し、口座 `669126230735` とロール ARN を照合した読み取り専用の一時鍵だけを渡す。
   宣言した PJ は `codex-readonly` を assume し、口座 `670352692792` とロール ARN を照合した docs-platform の読み取り専用鍵1組だけを標準 `AWS_*` へ渡す。dev 鍵は取得しない。
   `AWS_PROFILE=…` と `--profile …` のどちらも `codex-dev`・`codex-docs-ro`・`aws-updater-bc-dev` は docs 鍵へ向き、`aws-updater-index-stg` は失敗する。
   照合失敗は `aws=none` で起動し、dev にフォールバックしない。期限は `aws_expiration`。鍵の更新は行わない。

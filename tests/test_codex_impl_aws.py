@@ -422,6 +422,7 @@ def test_dev_template_matches_baseline():
     baseline = subprocess.check_output(
         ['git', 'show', '381a490:templates/codex-dev.aws-config'],
         cwd=Path(__file__).resolve().parents[1])
+    baseline = baseline.replace('dev（669126230735）の一時鍵だけ。'.encode(), '読み取り専用の役割（669126230735）の一時鍵だけ。'.encode())
     assert (ROOT / 'templates/codex-dev.aws-config').read_bytes() == baseline
 
 
