@@ -193,6 +193,27 @@ def test_declared_browser_urls(launch, tmp_path, content, allowed, committed):
     assert f"結果の置き場は {work / '_work/codex-browser' / result.stdout.strip() / 'results'}" in prompt
 
 
+def test_only_origin_main_declarations_are_trusted(launch, tmp_path):
+    run, work, _, _ = launch
+    subprocess.run(['/usr/bin/git', 'init', '-q', str(work)], check=True)
+    declaration = work / '.claude/codex-browser-urls'
+    declaration.parent.mkdir()
+    declaration.write_text('')
+    subprocess.run(['/usr/bin/git', '-C', str(work), 'add', str(declaration)], check=True)
+    subprocess.run(['/usr/bin/git', '-C', str(work), '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                    'commit', '-qm', 'empty declaration'], check=True)
+    subprocess.run(['/usr/bin/git', '-C', str(work), 'update-ref', 'refs/remotes/origin/main', 'HEAD'], check=True)
+    declaration.write_text('https://untrusted.example/\n')
+    subprocess.run(['/usr/bin/git', '-C', str(work), 'add', str(declaration)], check=True)
+    subprocess.run(['/usr/bin/git', '-C', str(work), '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                    'commit', '-qm', 'untrusted declaration'], check=True)
+    result, _ = run('撮影 https://task.example/')
+    assert result.returncode == 0, result.stderr
+    prompt = launched_prompt(tmp_path, 41321).decode()
+    assert 'https://untrusted.example/' not in prompt
+    assert '会員の行が1件作られることだけは許す' not in prompt
+
+
 @pytest.mark.parametrize('word', [
     'PlAyWrIgHt', 'CHROMIUM', 'connectOverCDP', 'STYLE-DIFF', 'RUN.SH DEV', 'run.sh stg',
     'HTTPS://DEV.example.com', 'https://stg.example.com', '見本照合', '撮影', 'スクリーンショット', 'Screenshot',
