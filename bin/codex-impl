@@ -158,7 +158,7 @@ LAUNCH_PROMPT="$PROMPT_FILE"
 BROWSER_PORT=""
 if [[ "${CODEX_IMPL_NO_BROWSER:-0}" != "1" ]]; then
   BROWSER_DIR="$WORKDIR/_work/codex-browser/$RUN_ID"
-  BROWSER_PORT="$(python3 - "$PROMPT_FILE" "$BROWSER_DIR" "$SCRIPT_DIR/../templates/browser-cdp.md" <<'PYBROWSER'
+  BROWSER_ENDPOINT="$(python3 - "$PROMPT_FILE" "$BROWSER_DIR" "$SCRIPT_DIR/../templates/browser-cdp.md" <<'PYBROWSER'
 import json
 import os
 import re
@@ -249,11 +249,13 @@ try:
     suffix = (block.replace('（宣言ファイルがあるとき）', '').replace('<ポート>', port)
               .replace('<許す URL の一覧>', allowed).replace('<結果の置き場>', str(results)))
     (run_dir / 'prompt.md').write_bytes(prompt + ('\n\n' + suffix + '\n').encode('utf-8'))
-    print(port)
+    print(port, browser_path, sep='\n')
 except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
     sys.exit(f'Chromium の準備に失敗しました: {error}')
 PYBROWSER
 )"
+  BROWSER_PORT="${BROWSER_ENDPOINT%%$'\n'*}"
+  BROWSER_PATH="${BROWSER_ENDPOINT#*$'\n'}"
   if [[ -n "$BROWSER_PORT" ]]; then LAUNCH_PROMPT="$BROWSER_DIR/prompt.md"; fi
 fi
 
@@ -298,10 +300,28 @@ prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
 
 printf 'モデル: %s（判断の要らない機械作業は gpt-6-luna、通常は terra、大事な場面・難しい作業は sol、全体の設計・設計し直しは astra（理由の指定が必要）を CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
 # 先に原本を stdin に開き、注記と原本を順に渡す。出力は進行中に読めるようログへ直書きする。
-nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - \
-  < "$LAUNCH_PROMPT" < <(printf '%s\n' '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' && cat && printf '\n' && { cat "$SCRIPT_DIR/../templates/hash-check.md" 2>/dev/null || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; }) \
-  > "$LOG_FILE" 2>&1 &
-CODEX_PID=$!
+start_codex() {
+  nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - \
+    < "$LAUNCH_PROMPT" < <(printf '%s\n' '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' && cat && printf '\n' && { cat "$SCRIPT_DIR/../templates/hash-check.md" 2>/dev/null || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; }) \
+    > "$LOG_FILE" 2>&1 &
+  CODEX_PID=$!
+}
+if [[ -n "$BROWSER_PORT" ]]; then
+  # Keep Codex as a child of this shell until wait completes, even after publishing its PID.
+  IFS= read -r CODEX_PID < <(
+    trap '' HUP
+    start_codex
+    printf '%s\n' "$CODEX_PID"
+    exec </dev/null >/dev/null 2>&1
+    wait "$CODEX_PID" || :
+    if ! reason="$(NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 node "$SCRIPT_DIR/../lib/codex_browser_shutdown.mjs" \
+        "$BROWSER_DIR/profile/DevToolsActivePort" "$BROWSER_PORT" "$BROWSER_PATH" 2>&1)"; then
+      printf 'Chromium の終了に失敗: %s\n' "${reason%%$'\n'*}" >> "$LOG_FILE"
+    fi
+  )
+else
+  start_codex
+fi
 
 # 実効値（実際に起動された model / effort）はここでは解決しない・待たない。
 # state には要求値（requested_*）だけを即時に書き、run id を待たせず返す。

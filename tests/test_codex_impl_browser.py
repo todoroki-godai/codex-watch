@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import socket
 import subprocess
 import time
 
@@ -16,7 +18,8 @@ TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
 SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\n'
 HASH_SUFFIX = ('\n同じかの確かめ（作った結果・写し・反映先が元と一致するか）は、両側を同じ並び・同じ形で要約したハッシュと件数の一致で済ませ、全件を読んで1件ずつ照合しない。ずれたときだけ中身を開いて差を探す。\n').encode()
 BROWSER = r'''
-import json, os, sys, time
+import base64, hashlib, json, os, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 argv = sys.argv[1:]
@@ -30,11 +33,46 @@ if mode == 'exit':
 if mode == 'no-marker':
     time.sleep(12)
     sys.exit(0)
+if mode == 'cdp':
+    class CDP(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == '/json/version':
+                (root / f'version-{tag}').touch()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(answer.read_bytes())
+                return
+            assert self.path == path
+            key = self.headers['Sec-WebSocket-Key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+            self.send_response(101)
+            self.send_header('Upgrade', 'websocket')
+            self.send_header('Connection', 'Upgrade')
+            self.send_header('Sec-WebSocket-Accept', base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+            self.end_headers()
+            self.connection.settimeout(4)
+            opcode, size = self.rfile.read(2)
+            assert opcode == 0x81 and size & 128
+            mask = self.rfile.read(4)
+            payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(self.rfile.read(size & 127)))
+            command = json.loads(payload)
+            (root / f'command-{tag}').write_bytes(payload)
+            assert command['method'] == 'Browser.close'
+            reject = (root / f'reject-{tag}').exists()
+            response = json.dumps(dict(id=command['id'], **({'error': {'message': 'test rejection'}}
+                                                          if reject else {'result': {}}))).encode()
+            self.wfile.write(bytes([0x81, len(response)]) + response)
+            self.server.done = not reject
+
+    tag = port
+    server = HTTPServer(('127.0.0.1', 0), CDP)
+    server.timeout, server.done = 0.05, False
+    port = str(server.server_port)
 path = f'/devtools/browser/{port}'
 url = f'ws://127.0.0.1:{port}{path}'
 if mode == 'mismatch':
     url += '-foreign'
-(root / f'cdp-{port}').write_text(json.dumps({'webSocketDebuggerUrl': url}))
+answer = root / f'cdp-{port}'
+answer.write_text(json.dumps({'webSocketDebuggerUrl': url}))
 marker = profile / 'DevToolsActivePort'
 if mode == 'partial':
     marker.write_text(port + '\n')
@@ -45,6 +83,12 @@ else:
     marker.write_text(f'{port}\n{path}\n')
 if mode == 'live':
     time.sleep(3)
+if mode == 'cdp':
+    deadline = time.monotonic() + 20
+    with server:
+        while not server.done and not (root / f'stop-{tag}').exists() and time.monotonic() < deadline:
+            server.handle_request()
+    (root / f'browser-exit-{tag}').touch()
 '''
 
 
@@ -85,17 +129,37 @@ answer = root / f'cdp-{url.port}'
 if not answer.exists(): sys.exit(7)
 print(answer.read_text())
 ''')
-    executable(fake / 'codex', r'''
+    executable(fake / 'node', f'''
 import os, sys
 from pathlib import Path
+Path(os.environ['TEST_ROOT'], 'shutdown-node-' + os.environ['TEST_PORT']).touch()
+if os.environ['TEST_BROWSER_MODE'] == 'cdp':
+    os.execv({shutil.which("node")!r}, [sys.argv[0], *sys.argv[1:]])
+''')
+    executable(fake / 'codex', r'''
+import os, sys, time
+from pathlib import Path
+if sys.argv[1:] == ['--version']:
+    print('codex-cli 0.172.0')
+    sys.exit(0)
 root = Path(os.environ['TEST_ROOT'])
 port = os.environ['TEST_PORT']
 (root / f'launch-{port}').touch()
 (root / f'prompt-{port}.tmp').write_bytes(sys.stdin.buffer.read())
 (root / f'prompt-{port}.tmp').rename(root / f'prompt-{port}')
+if os.environ['TEST_BROWSER_MODE'] == 'cdp':
+    deadline = time.monotonic() + 10
+    while not (root / f'release-{port}').exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    Path(sys.argv[sys.argv.index('-o') + 1]).write_text('original Codex report')
+    sys.exit(7)
 ''')
 
+    cdp_tags = set()
+
     def run(tail, *, port=41321, mode='ok', override=chromium, opt_out='0'):
+        if mode == 'cdp':
+            cdp_tags.add(port)
         prompt = tmp_path / f'input {port}.md'
         original = (SOURCE + tail).encode('utf-8')
         prompt.write_bytes(original)
@@ -113,7 +177,10 @@ port = os.environ['TEST_PORT']
         assert prompt.read_bytes() == original
         return result, original
 
-    return run, work, home, state
+    yield run, work, home, state
+    for tag in cdp_tags:
+        (tmp_path / f'release-{tag}').touch()
+        (tmp_path / f'stop-{tag}').touch()
 
 
 def launched_prompt(tmp_path, port):
@@ -239,6 +306,7 @@ def test_skip(launch, tmp_path, body, opt_out):
     assert 'browser_port=' not in (state / f'{result.stdout.strip()}.state').read_text()
     assert not (work / '_work').exists()
     assert not list(tmp_path.glob('browser-*'))
+    assert not (tmp_path / 'shutdown-node-41321').exists()
 
 
 def test_manual_requires_numeric_port(launch, tmp_path):
@@ -303,3 +371,57 @@ def test_concurrent(launch, tmp_path, second_mode):
 def test_launcher_has_no_kill_command():
     source = (ROOT / 'bin/codex-impl').read_text()
     assert not re.search(r'\b(?:kill|pkill|killall)\b', source)
+
+
+def await_condition(predicate, timeout=5):
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return predicate()
+
+
+@pytest.mark.parametrize('mode', ['close', 'foreign-url', 'changed-marker', 'rejected'])
+def test_browser_lifecycle(launch, tmp_path, mode):
+    run, work, _, state = launch
+    result, _ = run('撮影', mode='cdp')
+    assert result.returncode == 0, result.stderr
+    own = result.stdout.strip()
+    other, _ = run('撮影', port=41322, mode='cdp')
+    assert other.returncode == 0, other.stderr
+    own_marker, other_marker = (work / '_work/codex-browser' / tag / 'profile' / 'DevToolsActivePort'
+                                for tag in (own, other.stdout.strip()))
+    own_port, other_port = (marker.read_text().splitlines()[0] for marker in (own_marker, other_marker))
+
+    def browser_running(port):
+        try:
+            with socket.create_connection(('127.0.0.1', int(port)), timeout=0.3):
+                return True
+        except ConnectionRefusedError:
+            return False
+
+    assert not await_condition((tmp_path / 'version-41321').exists, timeout=0.6), 'CDP queried before Codex exit'
+    assert browser_running(own_port) and browser_running(other_port)
+    if mode == 'foreign-url':
+        (tmp_path / f'cdp-{own_port}').write_bytes((tmp_path / f'cdp-{other_port}').read_bytes())
+    if mode == 'changed-marker':
+        own_marker.write_bytes(other_marker.read_bytes())
+    if mode == 'rejected':
+        (tmp_path / 'reject-41321').touch()
+    (tmp_path / 'release-41321').touch()
+
+    if mode == 'close':
+        assert await_condition((tmp_path / 'browser-exit-41321').exists), 'own Chromium survived Codex exit'
+        assert not browser_running(own_port)
+        assert (tmp_path / 'command-41321').exists()
+    else:
+        log = state / f'{own}.log'
+        reasons = {'foreign-url': '接続先が起動時と一致しません',
+                   'changed-marker': 'DevToolsActivePort が起動時と一致しません', 'rejected': 'test rejection'}
+        assert await_condition(lambda: 'Chromium の終了に失敗' in log.read_text())
+        cleanup_lines = [line for line in log.read_text().splitlines() if 'Chromium の終了に失敗' in line]
+        assert len(cleanup_lines) == 1 and reasons[mode] in cleanup_lines[0]
+        assert browser_running(own_port)
+        assert (tmp_path / 'command-41321').exists() == (mode == 'rejected')
+    assert browser_running(other_port)
+    assert not (tmp_path / 'command-41322').exists()
+    assert (state / f'{own}.report').read_text() == 'original Codex report'
