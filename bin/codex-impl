@@ -168,7 +168,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-prompt_file, profile, template = map(Path, sys.argv[1:])
+prompt_file, run_dir, template = map(Path, sys.argv[1:])
+profile, results = run_dir / 'profile', run_dir / 'results'
 prompt = prompt_file.read_bytes()
 body = prompt.decode('utf-8').lower()
 words = ('playwright', 'chromium', 'connectovercdp', 'style-diff', 'run.sh dev', 'run.sh stg',
@@ -195,6 +196,7 @@ try:
                       if not line.startswith('- （ログインが要る画面のときだけ足す）'))
     # A pre-existing profile could contain a DevToolsActivePort from a different run.
     profile.mkdir(mode=0o700, parents=True)
+    results.mkdir(mode=0o700)
     log = profile / 'chrome.log'
     with log.open('wb') as output:
         browser = subprocess.Popen(
@@ -235,17 +237,18 @@ try:
         time.sleep(0.05)
     else:
         sys.exit(f'Chromium の準備が10秒以内に完了しませんでした: {log}')
-    declarations = profile.parents[2] / '.claude/codex-browser-urls'
+    declarations = subprocess.run(['git', '-C', str(run_dir.parents[2]), 'show', 'origin/main:.claude/codex-browser-urls'],
+                                  capture_output=True, text=True)
     allowed = 'この依頼文に書かれた URL だけ'
-    if declarations.is_file():
-        urls = [line.strip() for line in declarations.read_text(encoding='utf-8').splitlines()
-                if line.strip() and not line.strip().startswith('#')]
+    urls = [line.strip() for line in declarations.stdout.splitlines()
+            if line.strip() and not line.strip().startswith('#')] if declarations.returncode == 0 else []
+    if urls:
         allowed = '、'.join(urls + ['この依頼文に書かれた URL'])
     else:
         block = '\n'.join(line for line in block.splitlines() if not line.startswith('- （宣言ファイルがあるとき）'))
     suffix = (block.replace('（宣言ファイルがあるとき）', '').replace('<ポート>', port)
-              .replace('<許す URL の一覧>', allowed).replace('<結果の置き場>', str(profile)))
-    (profile / 'prompt.md').write_bytes(prompt + ('\n\n' + suffix + '\n').encode('utf-8'))
+              .replace('<許す URL の一覧>', allowed).replace('<結果の置き場>', str(results)))
+    (run_dir / 'prompt.md').write_bytes(prompt + ('\n\n' + suffix + '\n').encode('utf-8'))
     print(port)
 except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
     sys.exit(f'Chromium の準備に失敗しました: {error}')

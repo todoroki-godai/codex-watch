@@ -55,9 +55,10 @@ def launch(tmp_path):
         folder.mkdir()
     chromium = tmp_path / 'chrome headless shell'
     executable(chromium, BROWSER)
-    executable(fake / 'git', """import sys
+    executable(fake / 'git', """import os, sys
 if '--absolute-git-dir' in sys.argv: print('/repo/.git/worktrees/test')
 elif '--git-common-dir' in sys.argv: print('/repo/.git')
+elif 'show' in sys.argv: os.execv('/usr/bin/git', ['/usr/bin/git', *sys.argv[1:]])
 else: sys.exit(1)
 """)
     executable(fake / 'aws', 'raise SystemExit(1)\n')
@@ -130,7 +131,10 @@ def assert_browser_launch(launch, tmp_path, result, original, port):
     _, work, _, state = launch
     assert result.returncode == 0, result.stderr
     run_id = result.stdout.strip()
-    profile = work / '_work/codex-browser' / run_id
+    run_dir = work / '_work/codex-browser' / run_id
+    profile = run_dir / 'profile'
+    results = run_dir / 'results'
+    assert results.is_dir() and results != profile
     fields = dict(line.split('=', 1) for line in (state / f'{run_id}.state').read_text().splitlines())
     assert fields['browser_port'] == str(port)
     assert fields['prompt'] == str(tmp_path / f'input {port}.md')
@@ -149,9 +153,10 @@ def assert_browser_launch(launch, tmp_path, result, original, port):
     block = TEMPLATE.read_text().split('## 依頼文に貼る定型\n\n```\n', 1)[1].split('\n- （ログイン', 1)[0]
     block = '\n'.join(line for line in block.splitlines() if not line.startswith('- （宣言ファイルがあるとき）'))
     expected = (block.replace('<ポート>', str(port)).replace('<許す URL の一覧>', 'この依頼文に書かれた URL だけ')
-                .replace('<結果の置き場>', str(profile)))
+                .replace('<結果の置き場>', str(results)))
     assert launched_prompt(tmp_path, port) == original + b'\n\n' + expected.encode() + b'\n' + HASH_SUFFIX
-    assert '会員行の作成は許す' not in expected
+    assert '会員の行が1件作られることだけは許す' not in expected
+    assert 'ブラウザ（CDP）への接続先は localhost だけ。ブラウザで開いてよい画面は' in expected
     assert '5行続いたら止まって報告する' in expected
     return argv[0]
 
@@ -159,22 +164,33 @@ def assert_browser_launch(launch, tmp_path, result, original, port):
 @pytest.mark.parametrize('content,allowed', [
     pytest.param('# comment\n  https://login.example/a  \n\n https://redirect.example/b\n',
                  'https://login.example/a、https://redirect.example/b、この依頼文に書かれた URL', id='multiple'),
-    pytest.param('  # comment\n \n', 'この依頼文に書かれた URL', id='empty'),
+    pytest.param('  # comment\n \n', 'この依頼文に書かれた URL だけ', id='empty'),
 ])
-def test_declared_browser_urls(launch, tmp_path, content, allowed):
+@pytest.mark.parametrize('committed', [True, False], ids=['main', 'worktree-only'])
+def test_declared_browser_urls(launch, tmp_path, content, allowed, committed):
     run, work, _, _ = launch
+    subprocess.run(['/usr/bin/git', 'init', '-q', str(work)], check=True)
     declaration = work / '.claude/codex-browser-urls'
     declaration.parent.mkdir()
     declaration.write_text(content)
+    if committed:
+        subprocess.run(['/usr/bin/git', '-C', str(work), 'add', '.claude/codex-browser-urls'], check=True)
+        subprocess.run(['/usr/bin/git', '-C', str(work), '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                        'commit', '-qm', 'test'], check=True)
+        subprocess.run(['/usr/bin/git', '-C', str(work), 'update-ref', 'refs/remotes/origin/main', 'HEAD'], check=True)
+        declaration.write_text('https://worktree-only.example/\n')
     result, _ = run('撮影 https://task.example/')
     assert result.returncode == 0, result.stderr
     prompt = launched_prompt(tmp_path, 41321).decode()
-    assert f'開いてよい URL は {allowed}。' in prompt
-    assert 'ログインに伴う会員行の作成は許す。それ以外の保存・送信は禁止' in prompt
-    assert '依頼文の「書き込み禁止」はこの1件を除く意味' in prompt
+    if not committed:
+        allowed = 'この依頼文に書かれた URL だけ'
+    assert f'ブラウザで開いてよい画面は {allowed}。' in prompt
+    permission = 'updater-index の dev・stg の画面に確認専用アカウントでログインした直後に、会員の行が1件作られることだけは許す。本番・他の操作（保存・承認・送信）は禁止。依頼文が会員行の作成も明示的に禁じていれば依頼文に従う。'
+    assert (permission in prompt) == (committed and bool(content.strip()) and 'https://' in content)
+    assert 'https://worktree-only.example/' not in prompt
     assert 'ブラウザに繋げないときは、出たエラーをそのまま書いて止まる' in prompt
     assert '確かめられない（理由）' in prompt and '5行続いたら止まって報告する' in prompt
-    assert str(work / '_work/codex-browser' / result.stdout.strip()) in prompt
+    assert f"結果の置き場は {work / '_work/codex-browser' / result.stdout.strip() / 'results'}" in prompt
 
 
 @pytest.mark.parametrize('word', [
