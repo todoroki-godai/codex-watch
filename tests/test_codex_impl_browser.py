@@ -147,9 +147,34 @@ def assert_browser_launch(launch, tmp_path, result, original, port):
     ]
     assert set((tmp_path / f'queries-{port}').read_text().splitlines()) == {str(port)}
     block = TEMPLATE.read_text().split('## 依頼文に貼る定型\n\n```\n', 1)[1].split('\n- （ログイン', 1)[0]
-    expected = block.replace('<ポート>', str(port)).replace('<許す URL の一覧>', 'この依頼文に書かれた URL だけ')
+    block = '\n'.join(line for line in block.splitlines() if not line.startswith('- （宣言ファイルがあるとき）'))
+    expected = (block.replace('<ポート>', str(port)).replace('<許す URL の一覧>', 'この依頼文に書かれた URL だけ')
+                .replace('<結果の置き場>', str(profile)))
     assert launched_prompt(tmp_path, port) == original + b'\n\n' + expected.encode() + b'\n' + HASH_SUFFIX
+    assert '会員行の作成は許す' not in expected
+    assert '5行続いたら止まって報告する' in expected
     return argv[0]
+
+
+@pytest.mark.parametrize('content,allowed', [
+    pytest.param('# comment\n  https://login.example/a  \n\n https://redirect.example/b\n',
+                 'https://login.example/a、https://redirect.example/b、この依頼文に書かれた URL', id='multiple'),
+    pytest.param('  # comment\n \n', 'この依頼文に書かれた URL', id='empty'),
+])
+def test_declared_browser_urls(launch, tmp_path, content, allowed):
+    run, work, _, _ = launch
+    declaration = work / '.claude/codex-browser-urls'
+    declaration.parent.mkdir()
+    declaration.write_text(content)
+    result, _ = run('撮影 https://task.example/')
+    assert result.returncode == 0, result.stderr
+    prompt = launched_prompt(tmp_path, 41321).decode()
+    assert f'開いてよい URL は {allowed}。' in prompt
+    assert 'ログインに伴う会員行の作成は許す。それ以外の保存・送信は禁止' in prompt
+    assert '依頼文の「書き込み禁止」はこの1件を除く意味' in prompt
+    assert 'ブラウザに繋げないときは、出たエラーをそのまま書いて止まる' in prompt
+    assert '確かめられない（理由）' in prompt and '5行続いたら止まって報告する' in prompt
+    assert str(work / '_work/codex-browser' / result.stdout.strip()) in prompt
 
 
 @pytest.mark.parametrize('word', [
