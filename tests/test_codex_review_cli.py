@@ -17,6 +17,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -356,6 +357,71 @@ def test_cli_dispatch_writes_content_hash_for_git_managed_workdir(fake_bin: Path
     # 独立に計算した値と一致すること（発注口が計算した値の正しさそのものを確認する）
     assert parsed["content_hash"] == rg.git_content_hash(str(workdir))
     assert len(parsed["content_hash"]) == 64
+
+
+@pytest.mark.parametrize("claim, expected", [
+    ("matching", "受領可:"),
+    ("hash", "content_hash が発注時の値と不一致です"),
+    ("sha", "read_sha が発注時の値と不一致です"),
+    ("missing", "申告がありません"),
+])
+def test_none_dispatch_receipt(fake_bin: Path, tmp_path: Path, claim: str, expected: str):
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    _init_git_repo(workdir)
+    sha = subprocess.check_output(["git", "-C", str(workdir), "rev-parse", "HEAD"], text=True).strip()
+    sys.path.insert(0, str(BIN_DIR.parent / "lib"))
+    import round_gate as rg
+    content_hash = rg.git_content_hash(str(workdir))
+    result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:test", review_goal_cut="")
+    assert result.returncode == 0, result.stdout + result.stderr
+    run_id = result.stdout.strip().splitlines()[-1]
+    state = tmp_path / "state" / f"{run_id}.state"
+    parsed = rg.read_state_file(state)
+    assert parsed["head_sha"] == sha
+    assert parsed["content_hash"] == content_hash
+    state.write_text(re.sub(r"(?m)^pid=.*$", "pid=2147483647", state.read_text()))
+    if claim == "sha":
+        sha = "b" * 40 if sha != "b" * 40 else "a" * 40
+    if claim == "hash":
+        content_hash = "b" * 64 if content_hash != "b" * 64 else "a" * 64
+    hash_line = "" if claim == "missing" else f"content_hash={content_hash}\n"
+    (tmp_path / "state" / f"{run_id}.report").write_text(
+        f"実装着手可\nread_sha={sha}\n{hash_line}## 過剰の点検\nなし\n"
+    )
+    env = dict(os.environ, CODEX_WATCH_DIR=str(tmp_path / "state"))
+    status = subprocess.run([str(BIN_DIR / "codex-status"), run_id], env=env, capture_output=True, text=True, timeout=15)
+    assert status.returncode == 0, status.stderr
+    assert expected in status.stdout
+    if claim != "matching":
+        assert "受領不可" in status.stdout and "旧形式" not in status.stdout
+
+
+def test_none_records_before_launch(fake_bin: Path, tmp_path: Path):
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    _init_git_repo(workdir)
+    sys.path.insert(0, str(BIN_DIR.parent / "lib"))
+    import round_gate as rg
+    before = rg.git_content_hash(str(workdir))
+    _write_executable(fake_bin / "nohup", f'#!/bin/sh\nprintf changed > "{workdir}/a.txt"\nexec /usr/bin/nohup "$@"\n')
+    result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:test", review_goal_cut="")
+    assert result.returncode == 0, result.stdout + result.stderr
+    state = tmp_path / "state" / (result.stdout.strip().splitlines()[-1] + ".state")
+    deadline = time.monotonic() + 5
+    while (workdir / "a.txt").read_text() != "changed" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert (workdir / "a.txt").read_text() == "changed"
+    assert rg.git_content_hash(str(workdir)) != before
+    assert rg.read_state_file(state)["content_hash"] == before
+
+
+def test_none_dispatch_outside_git(fake_bin: Path, tmp_path: Path, monkeypatch):
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:test", review_goal_cut="")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_cli_dispatch_content_hash_matches_recipe_extracted_from_generated_prompt(

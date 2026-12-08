@@ -341,8 +341,6 @@ if [[ "$CHECK_REVIEW_SKILLS" == yes ]] && ! prepare_review_skills; then
   exit 2
 fi
 printf 'モデル: %s（通常は sol、全体の設計・レビューの繰り返し・設計し直しは astra（理由の指定が必要）を CODEX_REVIEW_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
-nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
-CODEX_PID=$!
 
 # 実効値（実際に起動された model / effort）はここでは解決しない・待たない。
 # state には要求値（requested_*）だけを即時に書き、run id を待たせず返す。
@@ -380,10 +378,11 @@ GATE_MANDATORY_GATE="$(sed -n '5p' <<<"$GATE_FIELDS")"
 
 # 受領時 SHA / 内容ハッシュ突合（claude-config#55）用の対象値。未コミット差分があると
 # 同一 head_sha が複数の内容を指すため、head_sha 単独では不足（review.md 出所）。
-# 実発注（pr:/issue:）かつ git 管理下（GATE_HEAD が非空）のときだけ計算する。
+# none: は gate が SHA を返さないため、git 管理下なら直接取得する。
+case "${REVIEW_TARGET:-}" in none:*) GATE_HEAD="$(git -C "$WORKDIR" rev-parse HEAD 2>/dev/null || true)" ;; esac
 CONTENT_HASH=""
 case "$GATE_TARGET" in
-  pr:*|issue:*)
+  pr:*|issue:*|none:*)
     if [[ -n "$GATE_HEAD" ]]; then
       # stderr を捨てない: 計算失敗（例: 非UTF-8/巨大差分でのタイムアウト等）を発注直後に
       # 気づけないと、受領時に「旧形式の state」という誤った理由で永久 rejected になる
@@ -398,6 +397,9 @@ case "$GATE_TARGET" in
     fi
     ;;
 esac
+
+nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
+CODEX_PID=$!
 
 {
   echo "run_id=$RUN_ID"
