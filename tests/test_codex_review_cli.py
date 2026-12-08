@@ -405,6 +405,8 @@ def test_none_records_before_launch(fake_bin: Path, tmp_path: Path):
     import round_gate as rg
     before = rg.git_content_hash(str(workdir))
     _write_executable(fake_bin / "nohup", f'#!/bin/sh\nprintf changed > "{workdir}/a.txt"\nexec /usr/bin/nohup "$@"\n')
+    real_git = subprocess.check_output(["/usr/bin/which", "git"], text=True).strip()
+    _write_executable(fake_bin / "git", f'#!/bin/sh\n[ "$1" != diff ] || sleep 1\nexec "{real_git}" "$@"\n')
     result = _run_in_git_workdir(fake_bin, tmp_path, workdir, review_target="none:test", review_goal_cut="")
     assert result.returncode == 0, result.stdout + result.stderr
     state = tmp_path / "state" / (result.stdout.strip().splitlines()[-1] + ".state")
