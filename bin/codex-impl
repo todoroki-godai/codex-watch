@@ -173,6 +173,7 @@ profile, results = run_dir / 'profile', run_dir / 'results'
 prompt = prompt_file.read_bytes()
 body = prompt.decode('utf-8').lower()
 words = ('playwright', 'chromium', 'connectovercdp', 'style-diff', 'run.sh dev', 'run.sh stg',
+         'data.stg.updater.co.jp', 'admin-dev.', 'admin-stg.', '画面確認', '画面を開', 'test-login', 'basic-auth',
          'https://dev.', 'https://stg.', '見本照合', '撮影', 'スクリーンショット', 'screenshot')
 if not any(word in body for word in words):
     sys.exit(0)

@@ -358,6 +358,12 @@ def test_trigger(launch, tmp_path, word):
     assert_browser_launch(launch, tmp_path, result, original, 41321)
 
 
+def test_stg_data_url_trigger(launch, tmp_path):
+    run, *_ = launch
+    result, original = run('https://data.stg.updater.co.jp/')
+    assert_browser_launch(launch, tmp_path, result, original, 41321)
+
+
 @pytest.mark.parametrize('body,opt_out', [
     pytest.param('テストを確認', '0', id='no-word'),
     ('127.0.0.1:41000 の説明', '0'),
