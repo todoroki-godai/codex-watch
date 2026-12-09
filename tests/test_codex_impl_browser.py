@@ -350,17 +350,12 @@ def test_only_origin_main_declarations_are_trusted(launch, tmp_path):
 
 @pytest.mark.parametrize('word', [
     'PlAyWrIgHt', 'CHROMIUM', 'connectOverCDP', 'STYLE-DIFF', 'RUN.SH DEV', 'run.sh stg',
+    'https://DATA.STG.UPDATER.CO.JP/', 'admin-dev.', 'admin-stg.',
     'HTTPS://DEV.example.com', 'https://stg.example.com', '見本照合', '撮影', 'スクリーンショット', 'Screenshot',
 ])
 def test_trigger(launch, tmp_path, word):
     run, *_ = launch
     result, original = run(f'指示\r\n\r\n{word}')
-    assert_browser_launch(launch, tmp_path, result, original, 41321)
-
-
-def test_stg_data_url_trigger(launch, tmp_path):
-    run, *_ = launch
-    result, original = run('https://data.stg.updater.co.jp/')
     assert_browser_launch(launch, tmp_path, result, original, 41321)
 
 
@@ -370,6 +365,10 @@ def test_stg_data_url_trigger(launch, tmp_path):
     ('CONNECTOVERCDP http://127.0.0.1:41000\n撮影', '0'),
     ('connectOverCDP\n実行ファイルも不要', '1'),
     ('https://example.com/runXsh dev と https://devXexample.com', '0'),
+    ('.claude/skills/test-login/SKILL.md の記述を直す', '0'),
+    ('release の手順の画面確認の段を直す', '0'),
+    ('basic-auth の説明を書き直す', '0'),
+    ('画面を開く手順の誤字を直す', '0'),
 ])
 def test_skip(launch, tmp_path, body, opt_out):
     run, work, _, state = launch
