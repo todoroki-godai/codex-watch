@@ -51,19 +51,20 @@ def test_raw_review_filtered(tmp_path):
 
 
 def test_every_third_and_duplicate(tmp_path):
+    for i in range(2):
+        run(tmp_path, f'other{i}', '未完了: DB 接続\n')
     for i in range(1, 7):
         result = run(tmp_path, str(i), '未完了: 判断\n')
         assert ('対策の候補' in result.stdout) == (i in (3, 6))
         assert '対策の候補' not in run(tmp_path, str(i), '未完了: 判断\n').stdout
-    assert len(rows(tmp_path)) == 6
+    assert len(rows(tmp_path)) == 8
 
 
-def test_window_and_overrun(tmp_path):
+def test_cumulative_and_overrun(tmp_path):
     old = (datetime.now().astimezone() - timedelta(days=8)).isoformat()
     (tmp_path / 'stops.tsv').write_text(f'{old}\told\tmodel\t1\tその他\n')
     assert '対策の候補' not in run(tmp_path, 'new', '未完了: x').stdout
-    assert '対策の候補' not in run(tmp_path, 'next', '未完了: x').stdout
-    assert '対策の候補' in run(tmp_path, 'last', '未完了: x').stdout
+    assert '対策の候補' in run(tmp_path, 'next', '未完了: x').stdout
     for i in range(3):
         assert '対策の候補' not in run(tmp_path, f'over{i}', '停止: 見込み超過').stdout
 
@@ -72,3 +73,10 @@ def test_write_failure_keeps_exit(tmp_path):
     (tmp_path / 'stops.tsv').mkdir()
     result = run(tmp_path, 'one', '未完了: 判断')
     assert result.returncode == 0 and 'EXIT:' in result.stdout and '台帳: 書けず' in result.stdout
+
+
+def test_empty_final_report_with_progress_log(tmp_path):
+    result = run(tmp_path, 'progress', '', log='codex\n途中経過\ntokens used\n123\n')
+    assert result.returncode == 0
+    assert (tmp_path / 'progress.report').read_text().strip()
+    assert rows(tmp_path)[0][4] == '報告なし'

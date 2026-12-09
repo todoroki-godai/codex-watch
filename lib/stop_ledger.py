@@ -2,7 +2,7 @@
 import csv
 import fcntl
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from receipt_gate import is_overrun, normalize_first
@@ -31,7 +31,7 @@ def classify(first):
     return 'その他'
 
 
-def main(state_path, report_path, run_id, now):
+def main(state_path, report_path, run_id, now, report_empty):
     state_path, report_path = Path(state_path), Path(report_path)
     state = read_state_file(state_path, strict=True)
     if state.get('mode') != 'workspace-write':
@@ -41,7 +41,7 @@ def main(state_path, report_path, run_id, now):
         report = (raw if raw.exists() else report_path).read_text(encoding='utf-8')
     except FileNotFoundError:
         report = ''
-    kind = classify(next((line for line in report.splitlines() if line.strip()), ''))
+    kind = classify('' if report_empty == '1' else next((line for line in report.splitlines() if line.strip()), ''))
     if not kind:
         return
     current = datetime.fromtimestamp(int(now)).astimezone()
@@ -51,7 +51,7 @@ def main(state_path, report_path, run_id, now):
         rows = list(csv.reader(stream, delimiter='\t'))
         if any(row[1] == run_id for row in rows):
             return
-        count = 1 + sum(row[4] == kind and current - timedelta(days=7) <= datetime.fromisoformat(row[0]) <= current for row in rows)
+        count = 1 + sum(row[4] == kind for row in rows)
         elapsed = max(0, int(now) - int(state['started_at']))
         csv.writer(stream, delimiter='\t', lineterminator='\n').writerow(
             [current.isoformat(), run_id, state.get('requested_model', ''), elapsed, kind])
