@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""List completed commands as JSON Lines, linking each to its rollout line."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from codex_rollout import codex_sessions, find_rollout, log_header, records
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('run_id')
+    run_id = parser.parse_args().run_id
+    if not run_id or Path(run_id).name != run_id or run_id in ('.', '..') or not run_id.isprintable():
+        parser.error('run_id はファイル名1個で指定してください')
+
+    state_dir = Path(os.environ.get('CODEX_WATCH_DIR') or Path.home() / '.codex-watch')
+    _, _, session = log_header(state_dir / f'{run_id}.log')
+    rollout = find_rollout(codex_sessions(), session)
+    if rollout is None:
+        sys.exit(f'rollout が見つかりません: {run_id}')
+
+    try:
+        for line, timestamp, payload in records(rollout, with_metadata=True):
+            item = payload.get('item')
+            if payload.get('type') != 'item_completed' or not isinstance(item, dict) or item.get('type') != 'CommandExecution':
+                continue
+            exit_code = item.get('exit_code')
+            print(json.dumps(dict(line=line, timestamp=timestamp or '不明', cwd=item.get('cwd') or '不明',
+                                  exit_code=exit_code if type(exit_code) is int else '不明',
+                                  command=item.get('command') or '不明'), ensure_ascii=False))
+    except OSError as error:
+        sys.exit(f'rollout の読み取りに失敗しました: {error}')
+
+
+if __name__ == '__main__':
+    main()

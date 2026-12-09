@@ -71,13 +71,13 @@ def find_rollouts(sessions, session_ids):
     return result
 
 
-def records(path):
+def records(path, *, with_metadata=False):
     """Yield payloads without loading the full session or creating an expanded file."""
     if path is None:
         return
     if path.suffix != ".zst":
         with path.open(encoding="utf-8", errors="replace") as stream:
-            yield from json_payloads(stream)
+            yield from json_payloads(stream, with_metadata=with_metadata)
         return
     zstd = shutil.which("zstd")
     if zstd is None:
@@ -85,16 +85,17 @@ def records(path):
     with subprocess.Popen([zstd, "-dc", "--", str(path)], stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace") as process:
         with closing(process.stdout) as stream:
-            yield from json_payloads(stream)
+            yield from json_payloads(stream, with_metadata=with_metadata)
         if process.wait():
             raise OSError(f"zstd: cannot read {path}")
 
 
-def json_payloads(stream):
-    for line in stream:
+def json_payloads(stream, *, with_metadata=False):
+    for line_no, line in enumerate(stream, 1):
         try:
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
         if isinstance(record, dict) and isinstance(record.get("payload"), dict):
-            yield record["payload"]
+            payload = record["payload"]
+            yield (line_no, record.get("timestamp"), payload) if with_metadata else payload
