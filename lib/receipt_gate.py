@@ -13,6 +13,14 @@ RESTART_FIELD = '前回の止まり:'
 RESTART_REASON = f'直前の実装が見込み超過で停止しました。行頭に「{RESTART_FIELD}」と理由・変更点を1行書いてください。'
 
 
+def normalize_first(line):
+    return re.sub(r'\s+', '', re.sub(r'^[\s*_`#>]*(?:(?:[-+]|\d+[.)])\s+)?|[\s*_`#>]+$', '', line).replace('：', ':'))
+
+
+def is_overrun(first):
+    return bool(re.fullmatch(r'停止:見込み超過(?:[（(].*|[。.])?', normalize_first(first)))
+
+
 def previous_overrun(state_dir, workdir):
     try:
         state_paths = list(state_dir.glob('*.state'))
@@ -42,7 +50,7 @@ def previous_overrun(state_dir, workdir):
             stream = report.open(encoding='utf-8')
         with stream:
             first = next((line.rstrip('\r\n') for line in stream if line.strip()), '')
-        return bool(re.fullmatch(r'停止:見込み超過(?:[（(].*|[。.])?', re.sub(r'\s+', '', re.sub(r'^[\s*_`#>]*(?:(?:[-+]|\d+[.)])\s+)?|[\s*_`#>]+$', '', first).replace('：', ':'))))
+        return is_overrun(first)
     except (OSError, ValueError, KeyError, RuntimeError):
         return False
 

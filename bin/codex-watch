@@ -98,6 +98,10 @@ while :; do
     if [[ -s "$REPORT" ]]; then
       VERDICT_NOTICE="$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/watch_verdict.py" "$STATE_FILE" "$REPORT" 2>/dev/null || true)"
     fi
+    LEDGER_NOTICE=""
+    if [[ "$filtered_reported" -eq 0 ]]; then
+      LEDGER_NOTICE="$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/stop_ledger.py" "$STATE_FILE" "$REPORT" "$RUN_ID" "$now" 2>/dev/null)" || LEDGER_NOTICE=" 台帳: 書けず"
+    fi
     # 正否は log の中身でなく -o の report（必要なら上で再構築済み）が非空かで判定する。
     # log の 'tokens used' は CLI バージョン差で出ないことがあり、
     # 正しい report があるのに「異常終了」と誤報する（2026-08-25 レビュー指摘）。
@@ -106,14 +110,14 @@ while :; do
     # それは「完了した分析」ではないので、通常の「報告あり」より遮断済みである旨を優先して出す。
     if [[ "$filtered_reported" -eq 1 ]]; then
       if [[ -s "$REPORT" ]]; then
-        echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み（部分結果をreportへ復元: $(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）。全文は $(extract_partial_cmd "$LOG")${MODEL_SUFFIX}${VERDICT_NOTICE}"
+        echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み（部分結果をreportへ復元: $(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）。全文は $(extract_partial_cmd "$LOG")${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"
       else
         echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み（report空は想定内）。部分結果の抽出: $(extract_partial_cmd "$LOG")${MODEL_SUFFIX}"
       fi
     elif [[ -s "$REPORT" ]]; then
-      echo "EXIT: $RUN_ID プロセス終了・報告あり（$(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）${MODEL_SUFFIX}${VERDICT_NOTICE}"
+      echo "EXIT: $RUN_ID プロセス終了・報告あり（$(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"
     else
-      echo "EXIT: $RUN_ID プロセス終了・報告ファイルが空（異常終了の疑い。tail -200 \"$LOG\" を確認）${MODEL_SUFFIX}"
+      echo "EXIT: $RUN_ID プロセス終了・報告ファイルが空（異常終了の疑い。tail -200 \"$LOG\" を確認）${MODEL_SUFFIX}${LEDGER_NOTICE}"
     fi
     exit 0
   fi
