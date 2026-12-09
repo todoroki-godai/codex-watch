@@ -57,4 +57,22 @@ def test_volume_reject(tmp_path, entry, volume):
 @pytest.mark.parametrize('entry', ['codex', 'cc'])
 @pytest.mark.parametrize('volume', ['見込み量: 16ファイル・90行', '見込み量: なし（調査のみ）'])
 def test_volume_pass(tmp_path, entry, volume):
-    assert run(tmp_path, '直しの出所: なし\n' + volume, entry).returncode == 0
+    assert run(tmp_path, '直しの出所: なし\nいま起きている件数: 1件\n' + volume, entry).returncode == 0
+
+
+@pytest.mark.parametrize('count', ['', 'いま起きている件数: 1件\nいま起きている件数: 2件',
+    'いま起きている件数: 件', 'いま起きている件数: 1', 'いま起きている件数: 0件',
+    ' いま起きている件数: 1件', 'いま起きている件数：1件'])
+def test_count_reject(tmp_path, count):
+    result = run(tmp_path, '直しの出所: なし\n見込み量: 1ファイル・1行\n' + count, 'codex')
+    assert result.returncode == 2 and 'いま起きている件数:' in result.stderr.decode()
+
+
+@pytest.mark.parametrize('body,entry', [
+    ('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件', 'codex'),
+    ('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 0件（理由: 必要）', 'codex'),
+    ('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: １件', 'codex'),
+    (REVIEW, 'codex'), ('直しの出所: なし\n見込み量: なし（調査）', 'codex'),
+    ('直しの出所: なし\n見込み量: 1ファイル・1行', 'cc')])
+def test_count_pass(tmp_path, body, entry):
+    assert run(tmp_path, body, entry).returncode == 0

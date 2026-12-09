@@ -53,7 +53,7 @@ def launch(sandbox):
 
     def run(body, override=None):
         prompt = tmp / 'prompt with spaces.md'
-        prompt.write_bytes(('直しの出所: なし\n見込み量: 1ファイル・1行\n' + body).encode())
+        prompt.write_bytes(('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n' + body).encode())
         if override is not None:
             env['CODEX_IMPL_ESTIMATE_MIN'] = override
         trace_dir = os.environ.get('CODEX_OVERDUE_TRACE_DIR')

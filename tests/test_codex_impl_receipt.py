@@ -90,7 +90,7 @@ def test_negative(check, body):
 @pytest.mark.parametrize('body', ['直しの出所: なし\n', REVIEW,
                                   REVIEW.replace('\n', '\r\n')])
 def test_positive(check, body, tmp_path):
-    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\n')
+    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n')
     assert r.returncode == 71 and r.stderr.strip() == 'NEXT_STAGE'
     assert not (tmp_path / 'home/.codex-watch').exists()
 
@@ -98,7 +98,7 @@ def test_positive(check, body, tmp_path):
 @pytest.mark.parametrize('fixture_id', [5, 7, 9])
 def test_real_B_positive(check, fixture_id, tmp_path):
     body = (ROOT / f'tests/fixtures/receipt/B-{fixture_id}.md').read_text()
-    r = check('直しの出所: なし\n見込み量: 1ファイル・1行\n' + body)
+    r = check('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n' + body)
     assert r.returncode == 71 and r.stderr.strip() == 'NEXT_STAGE'
     assert not (tmp_path / 'home/.codex-watch').exists()
 
@@ -141,7 +141,7 @@ def test_word_negative_and_private_log(check, tail, word, tmp_path):
 
 
 def test_only_body_after_source_is_scanned(check, tmp_path):
-    r = check('巡3 指摘を反映\n直しの出所: なし（巡3）\n見込み量: 1ファイル・1行\n新規実装 [Must]\n')
+    r = check('巡3 指摘を反映\n直しの出所: なし（巡3）\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n新規実装 [Must]\n')
     assert r.returncode == 71
     assert not (tmp_path / 'home/.codex-watch/receipt-gate-stops.log').exists()
 
@@ -169,7 +169,7 @@ def test_review_should_stops_and_records(check, tmp_path, word, position):
 
 @pytest.mark.parametrize('body', [REVIEW + '[Must] only\n', '直しの出所: なし\n[Should]\n'])
 def test_should_gate_positive_controls(check, tmp_path, body):
-    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\n')
+    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n')
     assert r.returncode == 71 and r.stderr.strip() == 'NEXT_STAGE'
     assert not (tmp_path / 'home/.codex-watch').exists()
 
@@ -188,7 +188,7 @@ def test_should_gate_positive_controls(check, tmp_path, body):
 ])
 def test_should_gate_mutations(check, body, old, new, expected):
     for prompt in body if isinstance(body, tuple) else (body,):
-        prompt += '\n見込み量: 1ファイル・1行\n' if '見込み量:' not in prompt else ''
+        prompt += '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n' if '見込み量:' not in prompt else ''
         assert check(prompt).returncode == expected
         mutant = check(prompt, mutation=(old, new))
         assert mutant.returncode != expected
@@ -229,7 +229,7 @@ def test_independent_input_attacks(check, body):
      "print('MUTANT_BLANK', file=sys.stderr); reason = ''"),
 ])
 def test_mutations_hit_and_killed(check, body, old, new):
-    body += '\n見込み量: 1ファイル・1行\n' if '見込み量:' not in body else ''
+    body += '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n' if '見込み量:' not in body else ''
     baseline = check(body)
     assert baseline.returncode == 2
     mutant = check(body, mutation=(old, new))
