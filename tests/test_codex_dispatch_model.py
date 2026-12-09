@@ -142,7 +142,7 @@ def test_impl_prepends_local_test_line_to_child_stdin(dispatch, tmp_path, body):
     original = body.encode("utf-8")
     result = dispatch("impl", prompt_bytes=original, CODEX_IMPL_MODEL=SOL)
     state = check_dispatch(result, tmp_path, "impl", SOL)
-    suffix = f"\n{HASH_LINE}\n\n見込み量の超過で止まるときは、報告の1行目を `停止: 見込み超過` とだけ書く\n"
+    suffix = f"\n{HASH_LINE}\n\n見込み量の超過で止まるときは、報告の1行目を `停止: 見込み超過` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）\n"
     assert (tmp_path / "stdin").read_bytes() == (LOCAL_TEST_LINE + "\n").encode() + original + suffix.encode()
     assert Path(state["prompt"]).read_bytes() == original
 

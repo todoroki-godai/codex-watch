@@ -303,7 +303,7 @@ printf 'モデル: %s（判断の要らない機械作業は gpt-6-luna、通常
 start_codex() {
   nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - \
     < "$LAUNCH_PROMPT" < <(printf '%s\n' '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' && cat && printf '\n' && { cat "$SCRIPT_DIR/../templates/hash-check.md" 2>/dev/null || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; } &&
-      printf '\n%s\n' "見込み量の超過で止まるときは、報告の1行目を \`停止: 見込み超過\` とだけ書く") \
+      printf '\n%s\n' "見込み量の超過で止まるときは、報告の1行目を \`停止: 見込み超過\` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）") \
     > "$LOG_FILE" 2>&1 &
   CODEX_PID=$!
 }
