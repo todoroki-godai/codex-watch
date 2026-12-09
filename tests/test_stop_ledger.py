@@ -37,7 +37,7 @@ def test_stops(tmp_path, body, kind):
     assert rows(tmp_path)[0][1::3] == ['one', kind]
 
 
-@pytest.mark.parametrize('body', ['完了\n停止: 見込み超過なし\n未完了\n', 'OK\n', '完了\n'])
+@pytest.mark.parametrize('body', ['完了\n停止: 見込み超過なし\n未完了\n', '完了: 未完了ではない\n', 'OK\n', '完了\n'])
 def test_success_is_not_stop(tmp_path, body):
     assert run(tmp_path, 'one', body).returncode == 0
     assert rows(tmp_path) == []
