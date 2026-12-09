@@ -59,6 +59,8 @@ def main():
     if not valid_model(model):
         print(f"拒否: {model_option} には有効なモデル名を1行で指定してください。", file=sys.stderr)
         return 2
+    model = {"terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol",
+             "astra": "gpt-6.2-astra", "luna": "gpt-6-luna"}.get(model, model)
     try:
         reason = astra_reason(model, os.environ.get("CODEX_ASTRA_REASON", ""), *review)
     except ValueError as error:

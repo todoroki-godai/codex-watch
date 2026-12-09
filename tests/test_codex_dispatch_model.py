@@ -95,8 +95,8 @@ def check_dispatch(result, path, launcher, model, reason=None):
     option = f"CODEX_{launcher.upper()}_MODEL"
     guidance = ("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
                 if launcher == "review" else
-                "判断の要らない機械作業は gpt-6-luna、通常は terra、大事な場面・難しい作業は sol、全体の設計・設計し直しは ")
-    guidance += f"astra（理由の指定が必要）を {option} で指定"
+                "判断の要らない機械作業は gpt-6-luna、通常は gpt-6.1-terra、大事な場面・難しい作業は gpt-6.2-sol、全体の設計・設計し直しは ")
+    guidance += f"{'astra' if launcher == 'review' else 'gpt-6.2-astra'}（理由の指定が必要）を {option} で指定"
     assert model_lines == [f"モデル: {model}（{guidance}）"]
     return state
 
@@ -154,6 +154,22 @@ def test_explicit_model_is_preserved(dispatch, tmp_path, launcher, model):
                       **{f"CODEX_{launcher.upper()}_MODEL": model})
     check_dispatch(result, tmp_path, launcher, model, reason)
     assert not (tmp_path / "probe").exists()
+
+
+@pytest.mark.parametrize("launcher", ["impl", "review"])
+@pytest.mark.parametrize("short,model", [("terra", TERRA), ("sol", SOL), ("astra", ASTRA), ("luna", "gpt-6-luna")])
+def test_alias_dispatch(dispatch, tmp_path, launcher, short, model):
+    result = dispatch(launcher, CODEX_ASTRA_REASON=REASON, **{f"CODEX_{launcher.upper()}_MODEL": short})
+    check_dispatch(result, tmp_path, launcher, model, REASON if short == "astra" else None)
+
+
+@pytest.mark.parametrize("model,reason,astra,accepted", [("luna", "", "", True), ("terra", "", "", False), ("astra", "理由", "", False), ("Terra", "理由", "", True)])
+def test_alias_reason_and_case(dispatch, tmp_path, model, reason, astra, accepted):
+    result = dispatch("impl", CODEX_IMPL_MODEL=model, CODEX_MODEL_REASON=reason, CODEX_ASTRA_REASON=astra)
+    if accepted:
+        check_dispatch(result, tmp_path, "impl", "gpt-6-luna" if model == "luna" else model)
+    else:
+        check_rejected(result, tmp_path)
 
 
 def test_explicit_model_skips_rpc_and_design_first_round_is_proven(dispatch, tmp_path):

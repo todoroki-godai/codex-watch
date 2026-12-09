@@ -10,6 +10,24 @@ ROOT = Path(__file__).resolve().parents[1]
 REJECTED = "判定行の受領不可:"
 
 
+@pytest.mark.parametrize("line,notice", [
+    ("ERROR: The 'gpt-6.2-terra' model is not supported when using Codex with a ChatGPT account.", True),
+    ("引用: ERROR: The 'gpt-6.2-terra' model is not supported when using Codex with a ChatGPT account.", False),
+    ("ERROR: The 'other' model is not supported when using Codex with a ChatGPT account.", False),
+    ("finished", False),
+])
+def test_model_rejection_notice(tmp_path, line, notice):
+    log = tmp_path / "probe.log"
+    log.write_text(line + "\n")
+    (tmp_path / "probe.report").write_text("")
+    (tmp_path / "probe.state").write_text(f"pid=2147483647\nlog={log}\nrequested_model=gpt-6.2-terra\n")
+    result = subprocess.run(["bash", str(ROOT / "bin/codex-watch"), "probe"],
+                            env={**os.environ, "CODEX_WATCH_DIR": str(tmp_path)}, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0 and result.stderr == ""
+    assert len(result.stdout.splitlines()) == 1 and result.stdout.startswith("EXIT:")
+    assert ("拒否された名前: gpt-6.2-terra。名前と版を確かめる" in result.stdout) == notice
+
+
 @pytest.fixture
 def watch(tmp_path):
     def run(body, *, mode=None, tokens=False, log=None, tree=ROOT):
