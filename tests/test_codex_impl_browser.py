@@ -17,6 +17,7 @@ ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().p
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
 SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\n'
 HASH_SUFFIX = ('\n同じかの確かめ（作った結果・写し・反映先が元と一致するか）は、両側を同じ並び・同じ形で要約したハッシュと件数の一致で済ませ、全件を読んで1件ずつ照合しない。ずれたときだけ中身を開いて差を探す。\n').encode()
+OVERRUN_SUFFIX = '\n見込み量の超過で止まるときは、報告の1行目を `停止: 見込み超過` とだけ書く\n'.encode()
 BROWSER = r'''
 import base64, hashlib, json, os, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -194,6 +195,56 @@ def launched_prompt(tmp_path, port):
     return body
 
 
+@pytest.mark.parametrize('case,tail', [
+    ('stopped', ''), ('raw', ''), ('review', ''), ('alias', ''),
+    ('indented', ' 前回の止まり: 範囲を縮小\n'), ('empty', '前回の止まり: 　\n'),
+])
+def test_overrun_refusal(launch, tmp_path, case, tail):
+    run, work, _, state = launch
+    if case == 'alias':
+        alias = tmp_path / 'alias'
+        alias.symlink_to(work, target_is_directory=True)
+        work = alias
+    now = int(time.time())
+    stop = '停止: 見込み超過'
+    (state / 'old.state').write_text(f'workdir={work}\nstarted_at={now - 2}\n')
+    (state / 'old.report').write_text('途中報告\n' if case == 'raw' else f'\n\n{stop}\n理由\n')
+    if case == 'raw':
+        (state / 'old.report.raw').write_text(stop + '\n')
+    if case == 'review':
+        (state / 'new.state').write_text(f'workdir={work}\nstarted_at={now - 1}\nreview_target=\n')
+        (state / 'new.report').write_text('レビュー完了\n')
+    result, original = run(tail, opt_out='1')
+    assert result.returncode == 2 and '前回の止まり:' in result.stderr
+    assert not (tmp_path / 'launch-41321').exists()
+    row = json.loads((state / 'receipt-gate-stops.log').read_text())
+    assert row['match'] == stop and Path(row['snapshot']).read_bytes() == original
+
+
+@pytest.mark.parametrize('case', ['normal', 'reason', 'newer', 'elsewhere', 'expired', 'unreadable', 'later-line'])
+def test_overrun_positive(launch, tmp_path, case):
+    run, work, _, state = launch
+    now = int(time.time())
+    if case != 'normal':
+        prior = tmp_path if case == 'elsewhere' else work
+        started = now - (86405 if case == 'expired' else 2)
+        (state / 'old.state').write_text(f'workdir={prior}\nstarted_at={started}\n')
+        report = state / 'old.report'
+        if case == 'unreadable':
+            report.mkdir()
+        else:
+            prefix = '正常終了\n' if case == 'later-line' else ''
+            report.write_text(prefix + '停止: 見込み超過\n')
+    if case == 'newer':
+        (state / 'new.state').write_text(f'workdir={work}\nstarted_at={now - 1}\n')
+        (state / 'new.report').write_text('正常終了\n')
+    tail = '前回の止まり: 対象が広かったため範囲を縮小\n' if case == 'reason' else ''
+    result, original = run(tail, opt_out='1')
+    assert result.returncode == 0, result.stderr
+    assert launched_prompt(tmp_path, 41321) == original + HASH_SUFFIX + OVERRUN_SUFFIX
+    assert not (state / 'receipt-gate-stops.log').exists()
+
+
 def assert_browser_launch(launch, tmp_path, result, original, port):
     _, work, _, state = launch
     assert result.returncode == 0, result.stderr
@@ -221,7 +272,7 @@ def assert_browser_launch(launch, tmp_path, result, original, port):
     block = '\n'.join(line for line in block.splitlines() if not line.startswith('- （宣言ファイルがあるとき）'))
     expected = (block.replace('<ポート>', str(port)).replace('<許す URL の一覧>', 'この依頼文に書かれた URL だけ')
                 .replace('<結果の置き場>', str(results)))
-    assert launched_prompt(tmp_path, port) == original + b'\n\n' + expected.encode() + b'\n' + HASH_SUFFIX
+    assert launched_prompt(tmp_path, port) == original + b'\n\n' + expected.encode() + b'\n' + HASH_SUFFIX + OVERRUN_SUFFIX
     assert '会員の行が1件作られることだけは許す' not in expected
     assert 'ブラウザ（CDP）への接続先は localhost だけ。ブラウザで開いてよい画面は' in expected
     assert '5行続いたら止まって報告する' in expected
@@ -302,7 +353,7 @@ def test_skip(launch, tmp_path, body, opt_out):
     run, work, _, state = launch
     result, original = run(body, opt_out=opt_out, override=tmp_path / 'absent')
     assert result.returncode == 0, result.stderr
-    assert launched_prompt(tmp_path, 41321) == original + HASH_SUFFIX
+    assert launched_prompt(tmp_path, 41321) == original + HASH_SUFFIX + OVERRUN_SUFFIX
     assert 'browser_port=' not in (state / f'{result.stdout.strip()}.state').read_text()
     assert not (work / '_work').exists()
     assert not list(tmp_path.glob('browser-*'))

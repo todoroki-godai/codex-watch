@@ -4,8 +4,48 @@ import re
 import json
 import hashlib
 import os
+import time
 from datetime import datetime
 from pathlib import Path
+
+OVERRUN_STOP = '停止: 見込み超過'
+RESTART_FIELD = '前回の止まり:'
+RESTART_REASON = f'直前の実装が見込み超過で停止しました。行頭に「{RESTART_FIELD}」と理由・変更点を1行書いてください。'
+
+
+def previous_overrun(state_dir, workdir):
+    try:
+        state_paths = list(state_dir.glob('*.state'))
+        if not state_paths:
+            return False
+        from round_gate import read_state_file
+
+        workdir = Path(workdir).resolve()
+        now = time.time()
+        latest = None
+        for state_path in state_paths:
+            state = read_state_file(state_path, strict=True)
+            if 'review_target' in state or not state.get('workdir'):
+                continue
+            if Path(state['workdir']).resolve() != workdir:
+                continue
+            started = int(state['started_at'])
+            if now - 86400 <= started <= now:
+                latest = max(latest or (started, state_path), (started, state_path))
+        if latest is None:
+            return False
+        report = latest[1].with_suffix('.report')
+        raw = report.with_suffix('.report.raw')
+        try:
+            stream = raw.open(encoding='utf-8')
+        except FileNotFoundError:
+            stream = report.open(encoding='utf-8')
+        with stream:
+            first = next((line.rstrip('\r\n') for line in stream if line.strip()), '')
+        return first == OVERRUN_STOP
+    except (OSError, ValueError, KeyError, RuntimeError):
+        return False
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -13,6 +53,7 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--file')
     group.add_argument('--stdin', action='store_true')
+    parser.add_argument('--workdir')
     args = parser.parse_args()
     if (args.entrypoint == 'codex') != bool(args.file):
         parser.error('codex requires --file; cc requires --stdin')
@@ -53,8 +94,18 @@ def run(args):
         if len(volume) != 1 or not (volume[0].startswith('なし') and volume[0][2:].strip().strip('（）()').strip() or
                                     re.search(r'\d+\s*ファイル', volume[0]) and re.search(r'\d+\s*行', volume[0])):
             reason = '見込み量: の行を、行頭・字下げなし・半角コロンで1行だけ書いてください。例: 見込み量: 16ファイル・90行（追加＋削除）／調べもの・読むだけは 見込み量: なし（理由）'
-    if match:
-        log = Path.home() / '.codex-watch' / 'receipt-gate-stops.log'
+    state_dir = Path(os.environ.get('CODEX_WATCH_DIR') or Path.home() / '.codex-watch')
+    overrun = False
+    if not reason and args.entrypoint == 'codex' and args.workdir:
+        values = [line[len(RESTART_FIELD):].strip() for line in body.splitlines()
+                  if line.startswith(RESTART_FIELD)]
+        overrun = (len(values) != 1 or not values[0]) and previous_overrun(state_dir, args.workdir)
+        if overrun:
+            reason = RESTART_REASON
+    stop_match = OVERRUN_STOP if overrun else (match.group() if match else None)
+    if stop_match:
+        log_dir = state_dir if overrun else Path.home() / '.codex-watch'
+        log = log_dir / 'receipt-gate-stops.log'
         stops = log.parent / 'receipt-gate-stops'
         stops.mkdir(parents=True, exist_ok=True, mode=0o700)
         stopped_at = datetime.now().astimezone()
@@ -65,7 +116,7 @@ def run(args):
         with log.open('a', encoding='utf-8') as stream:
             row = {'time': stopped_at.isoformat(),
                                      'prompt': str(Path(args.file).resolve()) if args.file else None,
-                                     'match': match.group(),
+                                     'match': stop_match,
                                      'snapshot': str(snapshot), 'sha256': sha256}
             if args.entrypoint == 'cc':
                 row['entrypoint'] = 'cc'
@@ -73,7 +124,7 @@ def run(args):
   except (OSError, UnicodeError, ValueError):
     reason = '依頼文の読取・写しの保存または停止ログの記録に失敗しました（UTF-8必須・NUL不可）。'
   if reason:
-    if reason.startswith('見込み量'):
+    if reason.startswith('見込み量') or reason == RESTART_REASON:
         print('拒否: ' + reason, file=sys.stderr)
         return 2
     if reason.startswith('出所を「レビュー…」'):
