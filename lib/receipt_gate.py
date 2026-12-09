@@ -42,7 +42,7 @@ def previous_overrun(state_dir, workdir):
             stream = report.open(encoding='utf-8')
         with stream:
             first = next((line.rstrip('\r\n') for line in stream if line.strip()), '')
-        return re.sub(r'^[\s*_`#>]+|[\s*_`#>]+$', '', first).replace('：', ':').startswith(OVERRUN_STOP)
+        return bool(re.fullmatch(r'停止:見込み超過(?:[（(].*|[。.])?', re.sub(r'\s+', '', re.sub(r'^[\s*_`#>]*(?:(?:[-+]|\d+[.)])\s+)?|[\s*_`#>]+$', '', first).replace('：', ':'))))
     except (OSError, ValueError, KeyError, RuntimeError):
         return False
 

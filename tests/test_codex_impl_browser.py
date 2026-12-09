@@ -205,6 +205,12 @@ def launched_prompt(tmp_path, port):
     ('heading', '', '## 停止: 見込み超過'),
     ('wide-colon', '', '停止： 見込み超過'),
     ('mixed-suffix', '', '\t>　__停止: 見込み超過（ファイル数）__  '),
+    ('no-space-wide', '', '停止：見込み超過'), ('no-space', '', '停止:見込み超過'),
+    ('bold-wide', '', '**停止：見込み超過**'), ('wide-space', '', '停止：　見込み超過'),
+    ('bullet-minus', '', '- 停止: 見込み超過'), ('bullet-plus', '', '+ 停止: 見込み超過'),
+    ('number-dot', '', '1. 停止: 見込み超過'), ('number-paren', '', '1) 停止: 見込み超過'),
+    ('suffix-detail', '', '停止: 見込み超過（12ファイル）'), ('period', '', '停止: 見込み超過。'),
+    ('suffix-ascii', '', '停止: 見込み超過(12ファイル)'),
 ])
 def test_overrun_refusal(launch, tmp_path, case, tail, header):
     run, work, _, state = launch
@@ -229,7 +235,7 @@ def test_overrun_refusal(launch, tmp_path, case, tail, header):
 
 
 @pytest.mark.parametrize('case', [
-    'normal', 'reason', 'newer', 'elsewhere', 'expired', 'unreadable', 'later-line', 'not-stopped',
+    'normal', 'reason', 'newer', 'elsewhere', 'expired', 'unreadable', 'later-line', 'not-stopped', 'none', 'denial',
 ])
 def test_overrun_positive(launch, tmp_path, case):
     run, work, _, state = launch
@@ -243,7 +249,8 @@ def test_overrun_positive(launch, tmp_path, case):
             report.mkdir()
         else:
             prefix = '正常終了\n' if case == 'later-line' else ''
-            report.write_text('停止しませんでした\n' if case == 'not-stopped' else prefix + '停止: 見込み超過\n')
+            report.write_text({'not-stopped': '停止しませんでした\n', 'none': '停止: 見込み超過なし\n',
+                               'denial': '停止: 見込み超過ではありません\n'}.get(case, prefix + '停止: 見込み超過\n'))
     if case == 'newer':
         (state / 'new.state').write_text(f'workdir={work}\nstarted_at={now - 1}\n')
         (state / 'new.report').write_text('正常終了\n')
