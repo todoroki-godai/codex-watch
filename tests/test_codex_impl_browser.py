@@ -12,6 +12,7 @@ import time
 import pytest
 
 from test_codex_impl_aws import executable
+from test_codex_dispatch_model import DECISION_LINE
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
@@ -191,7 +192,7 @@ def launched_prompt(tmp_path, port):
         time.sleep(0.02)
     assert capture.exists(), 'Codex stub did not receive the prompt'
     note, _, body = capture.read_bytes().partition(b'\n')
-    assert note.decode().startswith('迷う点は合理的な暫定案')
+    assert note.decode() == DECISION_LINE
     note, _, body = body.partition(b'\n')
     assert note.decode().startswith('手元で回す試験は')
     return body
