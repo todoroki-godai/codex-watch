@@ -86,7 +86,7 @@ while :; do
     MODEL_SUFFIX=" (ログ先頭ヘッダー参考値: model=$EFF_MODEL/$EFF_MODEL_SOURCE effort=$EFF_EFFORT/$EFF_EFFORT_SOURCE)"
     REQUESTED_MODEL=$(sed -n 's/^requested_model=//p' "$STATE_FILE")
     if [[ -n "$REQUESTED_MODEL" ]] && grep -qxF "ERROR: The '$REQUESTED_MODEL' model is not supported when using Codex with a ChatGPT account." "$LOG" 2>/dev/null; then
-      MODEL_SUFFIX+=" 拒否された名前: $REQUESTED_MODEL。名前と版を確かめる（使える名前は ~/.claude/refs/pipeline-routing.md）"
+      MODEL_SUFFIX+=" 拒否された名前: ${REQUESTED_MODEL}。名前と版を確かめる（使える名前は ~/.claude/refs/pipeline-routing.md）"
     fi
     # report を組み立て直してから判定する（対策1の副作用対応）。-o の report が非空かつ
     # 1行目が判定行として妥当ならそのまま使い、そうでなければ log から結合して上書きする
