@@ -91,6 +91,8 @@ while :; do
     # report を組み立て直してから判定する（対策1の副作用対応）。-o の report が非空かつ
     # 1行目が判定行として妥当ならそのまま使い、そうでなければ log から結合して上書きする
     # （元の -o 出力は "$REPORT.raw" に温存。rebuild できなければ何もしない＝空のまま）。
+    REPORT_EMPTY=0
+    [[ -s "$REPORT" ]] || REPORT_EMPTY=1
     rebuild_report_if_needed "$LOG" "$REPORT" || true
     # 再構築後、頭が直接読む本文を検査する。終了通知1通の中に理由を添える。
     # Python自体が起動できない場合も既存の終了通知と報告は残す（fail-open）。
@@ -100,7 +102,7 @@ while :; do
     fi
     LEDGER_NOTICE=""
     if [[ "$filtered_reported" -eq 0 ]]; then
-      LEDGER_NOTICE="$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/stop_ledger.py" "$STATE_FILE" "$REPORT" "$RUN_ID" "$now" 2>/dev/null)" || LEDGER_NOTICE=" 台帳: 書けず"
+      LEDGER_NOTICE="$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/stop_ledger.py" "$STATE_FILE" "$REPORT" "$RUN_ID" "$now" "$REPORT_EMPTY" 2>/dev/null)" || LEDGER_NOTICE=" 台帳: 書けず"
     fi
     # 正否は log の中身でなく -o の report（必要なら上で再構築済み）が非空かで判定する。
     # log の 'tokens used' は CLI バージョン差で出ないことがあり、
