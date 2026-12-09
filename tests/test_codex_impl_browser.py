@@ -191,6 +191,8 @@ def launched_prompt(tmp_path, port):
         time.sleep(0.02)
     assert capture.exists(), 'Codex stub did not receive the prompt'
     note, _, body = capture.read_bytes().partition(b'\n')
+    assert note.decode().startswith('迷う点は合理的な暫定案')
+    note, _, body = body.partition(b'\n')
     assert note.decode().startswith('手元で回す試験は')
     return body
 
