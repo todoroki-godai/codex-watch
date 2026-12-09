@@ -195,11 +195,18 @@ def launched_prompt(tmp_path, port):
     return body
 
 
-@pytest.mark.parametrize('case,tail', [
-    ('stopped', ''), ('raw', ''), ('review', ''), ('alias', ''),
-    ('indented', ' 前回の止まり: 範囲を縮小\n'), ('empty', '前回の止まり: 　\n'),
+@pytest.mark.parametrize('case,tail,header', [
+    ('stopped', '', '停止: 見込み超過'), ('raw', '', '停止: 見込み超過'),
+    ('review', '', '停止: 見込み超過'), ('alias', '', '停止: 見込み超過'),
+    ('indented', ' 前回の止まり: 範囲を縮小\n', '停止: 見込み超過'),
+    ('empty', '前回の止まり: 　\n', '停止: 見込み超過'),
+    ('bold', '', '**停止: 見込み超過**'),
+    ('code', '', '`停止: 見込み超過`'),
+    ('heading', '', '## 停止: 見込み超過'),
+    ('wide-colon', '', '停止： 見込み超過'),
+    ('mixed-suffix', '', '\t>　__停止: 見込み超過（ファイル数）__  '),
 ])
-def test_overrun_refusal(launch, tmp_path, case, tail):
+def test_overrun_refusal(launch, tmp_path, case, tail, header):
     run, work, _, state = launch
     if case == 'alias':
         alias = tmp_path / 'alias'
@@ -208,7 +215,7 @@ def test_overrun_refusal(launch, tmp_path, case, tail):
     now = int(time.time())
     stop = '停止: 見込み超過'
     (state / 'old.state').write_text(f'workdir={work}\nstarted_at={now - 2}\n')
-    (state / 'old.report').write_text('途中報告\n' if case == 'raw' else f'\n\n{stop}\n理由\n')
+    (state / 'old.report').write_text('途中報告\n' if case == 'raw' else f'\n\n{header}\n理由\n')
     if case == 'raw':
         (state / 'old.report.raw').write_text(stop + '\n')
     if case == 'review':
@@ -221,7 +228,9 @@ def test_overrun_refusal(launch, tmp_path, case, tail):
     assert row['match'] == stop and Path(row['snapshot']).read_bytes() == original
 
 
-@pytest.mark.parametrize('case', ['normal', 'reason', 'newer', 'elsewhere', 'expired', 'unreadable', 'later-line'])
+@pytest.mark.parametrize('case', [
+    'normal', 'reason', 'newer', 'elsewhere', 'expired', 'unreadable', 'later-line', 'not-stopped',
+])
 def test_overrun_positive(launch, tmp_path, case):
     run, work, _, state = launch
     now = int(time.time())
@@ -234,7 +243,7 @@ def test_overrun_positive(launch, tmp_path, case):
             report.mkdir()
         else:
             prefix = '正常終了\n' if case == 'later-line' else ''
-            report.write_text(prefix + '停止: 見込み超過\n')
+            report.write_text('停止しませんでした\n' if case == 'not-stopped' else prefix + '停止: 見込み超過\n')
     if case == 'newer':
         (state / 'new.state').write_text(f'workdir={work}\nstarted_at={now - 1}\n')
         (state / 'new.report').write_text('正常終了\n')
