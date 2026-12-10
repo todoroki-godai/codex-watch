@@ -16,7 +16,7 @@ from test_codex_dispatch_model import DECISION_LINE
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
-SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n'
+SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n'
 HASH_SUFFIX = ('\n同じかの確かめ（作った結果・写し・反映先が元と一致するか）は、両側を同じ並び・同じ形で要約したハッシュと件数の一致で済ませ、全件を読んで1件ずつ照合しない。ずれたときだけ中身を開いて差を探す。\n').encode()
 OVERRUN_SUFFIX = '\n見込み量の超過で止まるときは、報告の1行目を `停止: 見込み超過` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）\n'.encode()
 BROWSER = r'''

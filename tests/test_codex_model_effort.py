@@ -177,7 +177,7 @@ def _run_impl(
     elif modules_dir.exists():
         shutil.rmtree(modules_dir)
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\ndummy prompt\n点検:\n- 突き合わせ: 確認済\n- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n")
+    prompt.write_text("直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\ndummy prompt\n点検:\n- 突き合わせ: 確認済\n- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n")
     state_dir = tmp_path / "state"
     state_dir.mkdir(exist_ok=True)
 

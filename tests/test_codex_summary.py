@@ -63,7 +63,7 @@ EFFECTIVE_PROMPT="$STATE_DIR/fixed.prompt"
     home = tmp_path / 'home'
     home.mkdir()
     prompt = tmp_path / 'prompt.txt'
-    prompt.write_text('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\ndummy prompt\n点検:\n- 突き合わせ: 確認済\n- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n')
+    prompt.write_text('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\ndummy prompt\n点検:\n- 突き合わせ: 確認済\n- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n')
     # Existing fake codex/gh from model/effort tests; never call the real CLI.
     date = fake_bin / 'date'
     date.write_text('#!/bin/sh\nprintf "20261110\\n"\n')

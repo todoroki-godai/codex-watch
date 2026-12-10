@@ -26,7 +26,7 @@ def launch(tmp_path):
     work = tmp_path / 'work'
     work.mkdir()
     prompt = tmp_path / 'prompt'
-    prompt.write_text('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\noffline test')
+    prompt.write_text('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\noffline test')
     common = str(tmp_path / 'shared "repo" \\ dir/.git')
     gitdir = common + '/worktrees/test'
     executable(fake / 'git', '''import os,sys
