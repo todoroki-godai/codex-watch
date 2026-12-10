@@ -302,6 +302,12 @@ prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
 printf 'モデル: %s（判断の要らない機械作業は gpt-6-luna、通常は gpt-6.1-terra、大事な場面・難しい作業は gpt-6.2-sol、全体の設計・設計し直しは gpt-6.2-astra（理由の指定が必要）を CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
 # 初回と続きで同じモデル・権限・環境を使う。-C は exec 側の引数。
 CODEX_EXEC_ARGS=(-C "$WORKDIR" "${SANDBOX_ARGS[@]}" "${CODEX_CLI_ARGS[@]}" ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"})
+HASH_TEMPLATE="$SCRIPT_DIR/../templates/hash-check.md"
+if [[ ! -f "$HASH_TEMPLATE" || ! -r "$HASH_TEMPLATE" ]]; then
+  printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2
+  HASH_TEMPLATE=''
+fi
+
 read_continuation_report() {
   PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$REPORT_FILE" "$STATE_FILE" "$1" <<'PYCONTINUE'
 from pathlib import Path
@@ -326,7 +332,12 @@ run_codex() {
   trap '' HUP
   local status=0 count=0 session_id='' filter_status next_report="$REPORT_FILE.next"
   { nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$REPORT_FILE" - \
-      < <(printf '%s\n' '迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、見込み超過・頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」（見込み超過は「停止: 見込み超過」）、どうしても途中で区切るなら「未完了: 続きあり」にする。' '依頼文の設計レビューの行は起動口が確かめた（対象外のときは頭がそう判断した）。~/.claude/rules にある頭向けの着手前の関門（設計レビューの有無・巡・作業枝の土台の新しさ）を自分で当て直して止まらない。作業枝の土台が古くても止まらない（本線への取り込みは頭が行う）。依頼文が個別に定めた作業枝・止まる条件には従う。' '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' && cat && printf '\n' && { cat "$SCRIPT_DIR/../templates/hash-check.md" 2>/dev/null || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; } &&
+      < <(printf '%s\n' \
+        '迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、見込み超過・頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」（見込み超過は「停止: 見込み超過」）、どうしても途中で区切るなら「未完了: 続きあり」にする。' \
+        '依頼文の設計レビューの行は起動口が確かめた（対象外のときは頭がそう判断した）。~/.claude/rules にある頭向けの着手前の関門（設計レビューの有無・巡・作業枝の土台の新しさ）を自分で当て直して止まらない。作業枝の土台が古くても止まらない（本線への取り込みは頭が行う）。依頼文が個別に定めた作業枝・止まる条件には従う。' \
+        '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' &&
+      cat && printf '\n' &&
+      { [[ -z "$HASH_TEMPLATE" ]] || cat "$HASH_TEMPLATE" || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; } &&
       printf '\n%s\n' "見込み量の超過で止まるときは、報告の1行目を \`停止: 見込み超過\` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）"); } < "$LAUNCH_PROMPT" || status=$?
   while (( count < 3 )) && read_continuation_report "$count" && (( status == 0 )); do
     # codex-watch と同じ遮断文言。読めないログでも続けない。
