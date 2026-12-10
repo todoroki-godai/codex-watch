@@ -327,10 +327,28 @@ sys.exit(text.partition('\n')[0].strip() != '未完了: 続きあり')
 PYCONTINUE
 }
 
+stop_codex_child() {
+  if [[ -n "$child_pid" ]]; then
+    kill -TERM "$child_pid" 2>/dev/null || :
+  fi
+}
+
+wait_for_codex_child() {
+  child_pid=$1
+  if (( stopped )); then stop_codex_child; fi
+  wait "$child_pid" || status=$?
+  if (( stopped )); then
+    wait "$child_pid" || :
+    status=143
+  fi
+  child_pid=''
+}
+
 # 先に原本を stdin に開き、注記と原本を順に渡す。
 run_codex() {
   trap '' HUP
-  local status=0 count=0 session_id='' filter_status next_report="$REPORT_FILE.next"
+  local status=0 count=0 stopped=0 child_pid='' session_id='' filter_status next_report="$REPORT_FILE.next"
+  trap 'stopped=1; stop_codex_child' TERM
   { nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$REPORT_FILE" - \
       < <(printf '%s\n' \
         '迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、見込み超過・頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」（見込み超過は「停止: 見込み超過」）、どうしても途中で区切るなら「未完了: 続きあり」にする。' \
@@ -338,8 +356,10 @@ run_codex() {
         '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' &&
       cat && printf '\n' &&
       { [[ -z "$HASH_TEMPLATE" ]] || cat "$HASH_TEMPLATE" || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; } &&
-      printf '\n%s\n' "見込み量の超過で止まるときは、報告の1行目を \`停止: 見込み超過\` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）"); } < "$LAUNCH_PROMPT" || status=$?
-  while (( count < 3 )) && read_continuation_report "$count" && (( status == 0 )); do
+      printf '\n%s\n' "見込み量の超過で止まるときは、報告の1行目を \`停止: 見込み超過\` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）") &
+    wait_for_codex_child "$!"
+  } < "$LAUNCH_PROMPT" || status=$?
+  while (( count < 3 )) && read_continuation_report "$count" && (( status == 0 && ! stopped )); do
     # codex-watch と同じ遮断文言。読めないログでも続けない。
     filter_status=0
     grep -qF 'This content was flagged for possible cybersecurity risk' "$LOG_FILE" || filter_status=$?
@@ -349,10 +369,12 @@ run_codex() {
         'from pathlib import Path; import sys; from codex_rollout import log_header; print(log_header(Path(sys.argv[1]))[2] or "")' "$LOG_FILE")" || break
       [[ -n "$session_id" ]] || break
     fi
+    (( ! stopped )) || break
     cp "$REPORT_FILE" "$REPORT_FILE.$((count + 1))" || break
     count=$((count + 1))
     nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$next_report" resume -- "$session_id" \
-      '前回の報告で「未完了」と区切った作業の続き。目的を満たすまで続ける。止まってよいのは見込み超過・頭の判断が要るとき・外部の事情で進めないときだけで、その場合は1行目を「停止: <理由>」にする（見込み超過は従来どおり「停止: 見込み超過」）。' || status=$?
+      '前回の報告で「未完了」と区切った作業の続き。目的を満たすまで続ける。止まってよいのは見込み超過・頭の判断が要るとき・外部の事情で進めないときだけで、その場合は1行目を「停止: <理由>」にする（見込み超過は従来どおり「停止: 見込み超過」）。' &
+    wait_for_codex_child "$!"
     if [[ -s "$next_report" ]]; then
       mv "$next_report" "$REPORT_FILE" || break
     else

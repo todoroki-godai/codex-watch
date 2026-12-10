@@ -467,9 +467,11 @@ def test_concurrent(launch, tmp_path, second_mode):
     assert result1.stdout != result2.stdout
 
 
-def test_launcher_has_no_kill_command():
+def test_launcher_signals_only_its_codex_child():
     source = (ROOT / 'bin/codex-impl').read_text()
-    assert not re.search(r'\b(?:kill|pkill|killall)\b', source)
+    assert re.findall(r'^.*\b(?:kill|pkill|killall)\b.*$', source, re.M) == [
+        '    kill -TERM "$child_pid" 2>/dev/null || :',
+    ]
 
 
 def await_condition(predicate, timeout=5):
