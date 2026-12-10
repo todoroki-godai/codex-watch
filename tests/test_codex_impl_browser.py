@@ -12,7 +12,7 @@ import time
 import pytest
 
 from test_codex_impl_aws import executable
-from test_codex_dispatch_model import DECISION_LINE
+from test_codex_dispatch_model import DECISION_LINE, DESIGN_LINE
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
@@ -139,13 +139,33 @@ if os.environ['TEST_BROWSER_MODE'] == 'cdp':
     os.execv({shutil.which("node")!r}, [sys.argv[0], *sys.argv[1:]])
 ''')
     executable(fake / 'codex', r'''
-import os, sys, time
+import json, os, sys, time
 from pathlib import Path
 if sys.argv[1:] == ['--version']:
     print('codex-cli 0.172.0')
     sys.exit(0)
 root = Path(os.environ['TEST_ROOT'])
 port = os.environ['TEST_PORT']
+if 'TEST_TURNS' in os.environ:
+    turns = json.loads(os.environ['TEST_TURNS'])
+    calls = root / 'calls'
+    index = len(calls.read_text().splitlines()) if calls.exists() else 0
+    if index >= len(turns):
+        sys.exit(99)
+    body, status, filtered = turns[index]
+    print('OpenAI Codex v0.175.0\n--------\nsession id: 00000000-0000-0000-0000-000000000123\n--------', flush=True)
+    with calls.open('a') as stream:
+        print(json.dumps([os.getppid(), sys.argv[1:]]), file=stream, flush=True)
+    if os.environ['TEST_PAUSE'] == '1' and index == 1:
+        deadline = time.monotonic() + 10
+        while not (root / 'resume-release').exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+    if body is not None:
+        Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(body.encode())
+        print('codex\n' + body + '\ntokens used\n100')
+    if filtered:
+        print('This content was flagged for possible cybersecurity risk')
+    sys.exit(status)
 (root / f'launch-{port}').touch()
 (root / f'prompt-{port}.tmp').write_bytes(sys.stdin.buffer.read())
 (root / f'prompt-{port}.tmp').rename(root / f'prompt-{port}')
@@ -159,7 +179,7 @@ if os.environ['TEST_BROWSER_MODE'] == 'cdp':
 
     cdp_tags = set()
 
-    def run(tail, *, port=41321, mode='ok', override=chromium, opt_out='0'):
+    def run(tail, *, port=41321, mode='ok', override=chromium, opt_out='0', turns=None, pause=False):
         if mode == 'cdp':
             cdp_tags.add(port)
         prompt = tmp_path / f'input {port}.md'
@@ -174,6 +194,8 @@ if os.environ['TEST_BROWSER_MODE'] == 'cdp':
                    TEST_ROOT=str(tmp_path), TEST_PORT=str(port), TEST_BROWSER_MODE=mode)
         if override is not None:
             env['CODEX_IMPL_CHROMIUM'] = str(override)
+        if turns is not None:
+            env.update(TEST_TURNS=json.dumps(turns), TEST_PAUSE=str(int(pause)))
         result = subprocess.run([str(ROOT / 'bin/codex-impl'), str(work), str(prompt), 'browser test'],
                                 env=env, capture_output=True, text=True, timeout=15)
         assert prompt.read_bytes() == original
@@ -193,6 +215,8 @@ def launched_prompt(tmp_path, port):
     assert capture.exists(), 'Codex stub did not receive the prompt'
     note, _, body = capture.read_bytes().partition(b'\n')
     assert note.decode() == DECISION_LINE
+    note, _, body = body.partition(b'\n')
+    assert note.decode() == DESIGN_LINE
     note, _, body = body.partition(b'\n')
     assert note.decode().startswith('手元で回す試験は')
     return body
@@ -453,6 +477,84 @@ def await_condition(predicate, timeout=5):
     while not predicate() and time.monotonic() < deadline:
         time.sleep(0.02)
     return predicate()
+
+
+CONTINUE = '未完了: 続きあり'
+
+
+def launch_turns(launch, turns, *, pause=False):
+    run, _, _, state = launch
+    result, _ = run('', opt_out='1', turns=turns, pause=pause)
+    assert result.returncode == 0, result.stderr
+    run_id = result.stdout.strip()
+    return state / f'{run_id}.state', state / f'{run_id}.report'
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def read_run_state(state):
+    return dict(line.split('=', 1) for line in state.read_text().splitlines())
+
+
+def test_resume_same_session_and_outer_pid(launch, tmp_path):
+    first = f'　{CONTINUE} \r\n初回'
+    final = '停止: 外部サービス待ち\n最終報告'
+    state, report = launch_turns(launch, [(first, 0, False), (final, 0, False)], pause=True)
+    calls = tmp_path / 'calls'
+    try:
+        assert await_condition(lambda: calls.exists() and len(calls.read_text().splitlines()) == 2)
+        (first_parent, first_args), (resume_parent, resume_args) = map(json.loads, calls.read_text().splitlines())
+        marks = read_run_state(state)
+        pid = int(marks['pid'])
+        assert pid == first_parent == resume_parent and pid_alive(pid)
+        assert first_args[:first_args.index('-o')] == resume_args[:resume_args.index('-o')]
+        assert resume_args[-4:-1] == ['resume', '--', '00000000-0000-0000-0000-000000000123']
+        assert '目的を満たすまで続ける' in resume_args[-1]
+        assert (marks['launch_text'], marks['first_stop_kind']) == ('v2', 'その他')
+    finally:
+        (tmp_path / 'resume-release').touch()
+    assert await_condition(lambda: not pid_alive(pid))
+    assert read_run_state(state)['continue_count'] == '1'
+    watcher = subprocess.run([str(ROOT / 'bin/codex-watch'), state.stem], text=True, capture_output=True,
+                             env={**os.environ, 'CODEX_WATCH_DIR': str(state.parent)}, timeout=10)
+    assert watcher.returncode == 0 and watcher.stdout.count('EXIT:') == 1
+    rows = (state.parent / 'stops.tsv').read_text().splitlines()
+    assert [row.split('\t')[1::3] for row in rows] == [[state.stem, 'その他']]
+    assert report.read_text() == final
+    assert Path(f'{report}.1').read_bytes() == first.encode()
+
+
+@pytest.mark.parametrize('body,status,filtered', [
+    ('停止: 外部サービス待ち', 0, False), ('停止: 見込み超過', 0, False),
+    ('未完了: 判断が必要', 0, False), ('完了', 0, False), (None, 0, False),
+    (f'\n{CONTINUE}', 0, False), (f'{CONTINUE}。', 0, False),
+    (f'{CONTINUE}\r偽の2行目', 0, False), (CONTINUE, 0, True), (CONTINUE, 7, False),
+])
+def test_resume_requires_clean_exact_first_line(launch, tmp_path, body, status, filtered):
+    state, _ = launch_turns(launch, [(body, status, filtered), ('unexpected', 0, False)])
+    assert await_condition(lambda: 'continue_count' in read_run_state(state))
+    assert read_run_state(state)['continue_count'] == '0'
+    assert len((tmp_path / 'calls').read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize('failure', [False, True])
+def test_resume_ends_with_report(launch, tmp_path, failure):
+    turns = [(CONTINUE + f'\nturn {i}', 0, False) for i in range(5)]
+    if failure:
+        turns[1] = (None, 7, False)
+    state, report = launch_turns(launch, turns)
+    assert await_condition(lambda: 'continue_count' in read_run_state(state))
+    count = 1 if failure else 3
+    assert read_run_state(state)['continue_count'] == str(count)
+    assert len((tmp_path / 'calls').read_text().splitlines()) == count + 1
+    assert report.read_text() == turns[0 if failure else count][0]
+    assert [Path(f'{report}.{i}').read_text() for i in range(1, count + 1)] == [t[0] for t in turns[:count]]
 
 
 @pytest.mark.parametrize('mode', ['close', 'foreign-url', 'changed-marker', 'rejected'])

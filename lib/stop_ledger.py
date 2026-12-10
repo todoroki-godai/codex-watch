@@ -22,7 +22,7 @@ def classify(first):
     if is_overrun(first):
         return '見込み超過'
     first = normalize_first(first)
-    if not first.startswith('未完了'):
+    if not first.startswith(('未完了', '停止:')):
         return None
     if any(word in first.lower() for word in ('db', '接続', '認証', '見つからない')):
         return '準備不足'
