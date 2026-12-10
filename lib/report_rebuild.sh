@@ -58,6 +58,10 @@ rebuild_report_if_needed() {
   local log="$1"
   local report="$2"
 
+  # 続きのある実装ログには複数回の報告がある。合成せず最新の -o 出力を保持する。
+  if [[ -s "$report" && -f "$report.1" ]]; then
+    return 0
+  fi
   if _report_rebuild_has_valid_verdict "$report"; then
     return 0
   fi
