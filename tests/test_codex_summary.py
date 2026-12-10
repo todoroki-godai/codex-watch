@@ -56,6 +56,9 @@ LOG_FILE="$STATE_DIR/fixed.log"
 REPORT_FILE="$STATE_DIR/fixed.report"
 EFFECTIVE_PROMPT="$STATE_DIR/fixed.prompt"
 ''' + anchor)
+    if request.param == 'codex-impl':
+        assert source.count('CODEX_PID=$!') == 1
+        source = source.replace('CODEX_PID=$!', 'CODEX_PID=4242')
     launcher = bindir / request.param
     launcher.write_text(source)
     workdir = tmp_path / 'workdir'
@@ -98,6 +101,11 @@ EFFECTIVE_PROMPT="$STATE_DIR/fixed.prompt"
         assert result.returncode == 0, result.stdout + result.stderr
         run_id = result.stdout.strip().splitlines()[-1]
         path = tmp_path / 'state' / f'{run_id}.state'
+        if request.param == 'codex-impl':
+            deadline = time.monotonic() + 5
+            while 'continue_count=' not in path.read_text() and time.monotonic() < deadline:
+                time.sleep(.02)
+            assert 'continue_count=' in path.read_text()
         return path.read_text(), readers(path)
     run.state_dir = tmp_path / 'state'
     run.calls = calls
