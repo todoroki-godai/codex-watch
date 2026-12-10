@@ -107,6 +107,9 @@ print(json.dumps({'Credentials':v}))
 ''')
     executable(fake / 'codex', '''import fnmatch,json,os,sys,tomllib
 from pathlib import Path
+if sys.argv[1:] == ['--version']:
+    print('codex-cli 0.175.0')
+    sys.exit(0)
 sys.stdin.read()
 expected=['AKIA_FAKE_SENTINEL','secret_FAKE_SENTINEL','token_FAKE_SENTINEL']
 if os.environ.get('TEST_MODE')=='injection': expected[1]="quote$(touch${IFS}" + os.environ['TEST_MARKER'] + ")"
