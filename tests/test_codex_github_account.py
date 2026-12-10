@@ -142,7 +142,7 @@ for i,arg in enumerate(sys.argv):
         env.update(setting['shell_environment_policy']['set'])
 cmd=['gh','api','user','--jq','.login']
 r=subprocess.run(cmd,env=env,capture_output=True,text=True) if not os.environ.get('FAKE_FORBID_GH') else subprocess.CompletedProcess(cmd,0,'','')
-value={'parent_dir':parent,'shell_dir':env.get('GH_CONFIG_DIR'),'login':r.stdout.strip(),'gh_exit':r.returncode,'argv':sys.argv[1:],'stdin':sys.stdin.read(),'pid':os.getpid()}
+value={'parent_dir':parent,'shell_dir':env.get('GH_CONFIG_DIR'),'login':r.stdout.strip(),'gh_exit':r.returncode,'argv':sys.argv[1:],'stdin':sys.stdin.read(),'pid':os.getpid(),'ppid':os.getppid()}
 p.with_suffix('.tmp').write_text(json.dumps(value))
 p.with_suffix('.tmp').replace(p)
 signal.signal(signal.SIGTERM,lambda *_:sys.exit(143))
@@ -224,7 +224,7 @@ def test_pinned_child_and_persistence(launch, account):
     directory = Path(child['shell_dir'])
     assert directory.is_dir(), 'must remain alive after entry point returns'
     assert directory == launch.state / 'gh-account' / account
-    assert int(fields['pid']) == child['pid']
+    assert int(fields['pid']) == child['ppid' if launch.entry == 'codex-impl' else 'pid']
     assert directory.stat().st_mode & 0o777 == 0o700
     assert fields['github_account'] == account
     assert 'prompt must reach codex' in child['stdin']
@@ -296,7 +296,7 @@ def test_persistence_after_failed_codex(launch):
     child = capture(launch)
     launch.release.touch()
     wait_for(lambda: launch.capture.with_suffix('.done').exists())
-    assert int(fields['pid']) == child['pid']
+    assert int(fields['pid']) == child['ppid' if launch.entry == 'codex-impl' else 'pid']
     assert Path(child['parent_dir']).is_dir()
 
 
@@ -305,7 +305,7 @@ def test_persistence_after_term(launch):
     assert result.returncode == 0
     child = capture(launch)
     os.kill(int(fields['pid']), signal.SIGTERM)
-    assert int(fields['pid']) == child['pid']
+    assert int(fields['pid']) == child['ppid' if launch.entry == 'codex-impl' else 'pid']
     assert Path(child['parent_dir']).is_dir()
     def stopped():
         try:
