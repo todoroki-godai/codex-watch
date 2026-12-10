@@ -15,6 +15,7 @@ ROOT = Path(os.environ.get("CODEX_SKILLS_TEST_ROOT", Path(__file__).resolve().pa
 PROMPT = """直しの出所: なし
 見込み量: 1ファイル・1行
 いま起きている件数: 1件
+設計レビュー: 対象外（試験）
 dummy prompt
 見込み: 1分
 点検:

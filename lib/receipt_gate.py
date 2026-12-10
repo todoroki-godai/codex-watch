@@ -55,6 +55,35 @@ def previous_overrun(state_dir, workdir):
         return False
 
 
+def design_review_error(body, state_dir):
+    field = '設計レビュー:'
+    values = [line[len(field):].strip() for line in body.splitlines() if line.startswith(field)]
+    if len(values) != 1 or not values[0]:
+        return '設計レビュー: は行頭に、対象外（理由）か run id を1行だけ書いてください。'
+    value = values[0]
+    exempt = re.fullmatch(r'対象外（(.*)）', value)
+    if exempt:
+        return '' if exempt[1].strip() else '設計レビュー: 対象外には理由が必要です。'
+    if not re.fullmatch(r'[^/\\\x00-\x1f\x7f]+', value):
+        return '設計レビュー: run id が不正です。'
+    from round_gate import check_receipt, read_state_file, split_receipt_lines
+
+    try:
+        state = read_state_file(state_dir / f'{value}.state', strict=True)
+        if state.get('kind_label') != '設計':
+            return '設計レビュー: run id の種別が「設計」ではありません。'
+        report = (state_dir / f'{value}.report').read_bytes().decode('utf-8')
+    except (OSError, ValueError):
+        return '設計レビュー: run id の state または報告を読めません。'
+    receipt = check_receipt(state.get('head_sha', ''), state.get('content_hash', ''), report,
+                            effective_prompt=state.get('effective_prompt', ''))
+    if receipt.status != 'ok':
+        return '設計レビュー: 報告を受領できません。' + receipt.reason
+    if split_receipt_lines(report)[:1] != ['実装着手可']:
+        return '設計レビュー: 報告の1行目が「実装着手可」ではありません。'
+    return ''
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--entrypoint', choices=('codex', 'cc'), required=True)
@@ -155,6 +184,11 @@ def run(args):
 「なし」の本文は 巡[0-9]|指摘を反映 で検査します。語で見ているだけ・言い換えは通る。
 「レビュー」の依頼文は、出所・受領の行を含む本文全体に Should の語（大文字小文字を問わない）があれば止まります。件数（例: Should 0件）も書かず、本人が承認した中程度の指摘を直すときも語を使わずに書く。""", file=sys.stderr)
     return 2
+  if args.entrypoint == 'codex':
+    reason = design_review_error(body, state_dir)
+    if reason:
+        print('拒否: ' + reason, file=sys.stderr)
+        return 2
   print(f'receipt-gate v1 pass sha256={hashlib.sha256(prompt_bytes).hexdigest()}')
   return 0
 
