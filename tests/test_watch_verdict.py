@@ -100,6 +100,36 @@ def test_rebuilt_report_is_checked(watch):
     assert Path(str(report) + ".raw").read_text() == "末尾だけ"
 
 
+@pytest.mark.parametrize("first_line,notifies", [("完了", True), ("　未完了: 続きあり\t\r", False)])
+def test_watch_notifies_only_once_after_continuation(tmp_path, first_line, notifies):
+    log = tmp_path / "probe.log"
+    log.write_text("tokens used\n123\n")
+    (tmp_path / "probe.report").write_text("\u3000未完了: 続きあり\t\r\n本文\n")
+    (tmp_path / "probe.state").write_text(f"pid={os.getpid()}\nlog={log}\nlaunch_text=v2\n")
+    # 1周目は続行中。2周目で最終報告を通知し、3周目は重複なしでタイムアウトする。
+    for name, script in {
+        "date": "[ -f timed-out ] && echo 101 || echo 100",
+        "stat": "echo 100",
+        "sleep": """if [ -f final ]; then touch timed-out; else
+            mv final-report probe.report
+            printf 'tokens used\\n456\\n' >> probe.log
+            echo 'continue_count=1' >> probe.state
+            touch final
+        fi
+        echo POLL""",
+    }.items():
+        executable = tmp_path / name
+        executable.write_text("#!/bin/sh\n" + script + "\n")
+        executable.chmod(0o755)
+    (tmp_path / "final-report").write_text(first_line + "\n未完了: 続きあり\n")
+    result = subprocess.run(["bash", str(ROOT / "bin/codex-watch"), "probe", "180", "1"],
+                            cwd=tmp_path, env={**os.environ, "CODEX_WATCH_DIR": str(tmp_path),
+                                               "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+                            capture_output=True, text=True, check=True, timeout=10)
+    expected = ["POLL", *(["VERDICT"] if notifies else []), "POLL", "TIMEOUT"]
+    assert [line.split(":")[0] for line in result.stdout.splitlines()] == expected
+
+
 @pytest.mark.parametrize("failure", ["inside-validator", "validator-call", "import"])
 def test_exception_fail_open(watch, tmp_path, failure):
     tree = tmp_path / "tree"

@@ -38,6 +38,7 @@ ESTIMATE_MIN=$(sed -n 's/^estimate_min=//p' "$STATE_FILE")
 STARTED_AT=$(sed -n 's/^started_at=//p' "$STATE_FILE")
 OVERDUE_FILE="$STATE_DIR/$RUN_ID.overdue"
 PID=$(sed -n 's/^pid=//p' "$STATE_FILE")
+LAUNCH_TEXT=$(sed -n 's/^launch_text=//p' "$STATE_FILE")
 LOG=$(sed -n 's/^log=//p' "$STATE_FILE")
 REPORT="${REPORT:-${LOG%.log}.report}"
 
@@ -57,6 +58,15 @@ verdict_reported=0
 filtered_reported=0
 started=$(date +%s)
 
+verdict_ready() {
+  [[ "$LAUNCH_TEXT" != v2 ]] && return 0
+  # The outer shell records continue_count after the final report is in place.
+  grep -q '^continue_count=' "$STATE_FILE" &&
+    python3 -c 'import sys
+with open(sys.argv[1], encoding="utf-8", newline="\n") as report:
+    sys.exit(report.readline().strip() in ("", "未完了: 続きあり"))' "$REPORT" 2>/dev/null
+}
+
 while :; do
   now=$(date +%s)
 
@@ -71,7 +81,7 @@ while :; do
   fi
 
   if [[ -f "$LOG" ]] && [[ "$verdict_reported" -eq 0 ]]; then
-    if [[ "$(grep -c '^tokens used$' "$LOG" || true)" -gt 0 ]]; then
+    if [[ "$(grep -c '^tokens used$' "$LOG" || true)" -gt 0 ]] && verdict_ready; then
       echo "VERDICT: $RUN_ID 判定行が出ました（codex-status $RUN_ID で本文を確認）"
       verdict_reported=1
     fi
