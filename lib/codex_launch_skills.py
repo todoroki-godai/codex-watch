@@ -871,7 +871,7 @@ def final_version_state(state):
     return state.get("transient", 0) < 3 or time.time() - state.get("failed_at", 0) < 86400
 
 
-def autoverify(executable, version, work, prepare):
+def autoverify(executable, version, work, prepare, memories):
     """Return the version status and reuse the exact args from a successful probe."""
     path = Path(os.environ.get("CODEX_WATCH_DIR") or Path.home() / ".codex-watch") / "cli-versions"
     state_file = path / f"{version}.json"
@@ -892,7 +892,7 @@ def autoverify(executable, version, work, prepare):
             observed = plan = probe_run = None
             detail = "外す実体0件"
             try:
-                plan = prepare("keep", True)
+                plan = prepare(memories, True)
                 if plan.removed_count:
                     codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
                     system = (codex_home.resolve() if os.environ.get("CODEX_HOME") else codex_home.absolute()) / "skills/.system"
@@ -966,11 +966,11 @@ def main():
     elif version and os.environ.get("CODEX_SKILLS_AUTOVERIFY") != "off":
         if check_review:
             check_review_additions(prepare)
-        verification, plan = autoverify(executable, version, work, prepare)
+        verification, plan = autoverify(executable, version, work, prepare, memories)
         if verification == "verified":
             try:
                 if plan is None:
-                    plan = prepare("keep", True)
+                    plan = prepare(memories, True)
                 status = "on:autoverified"
             except Exception:
                 # A cached version still needs a readable inventory for this launch.
