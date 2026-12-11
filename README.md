@@ -17,6 +17,9 @@
 
 状態は `~/.codex-watch/<run id>.{log,report,state}` に残る。
 
+報告の受領は `codex-watch ack <run id>` で項目を表示し、`codex-watch ack <run id> 'やらない 理由'` のように各項目の扱いを渡します。
+未受領は `codex-watch pending --project <PJのルート>` で確認し、待ちの起動後は `codex-watch started <キー> <起動先ID>` を実行します。
+
 release の後は `wt-clean /path/to/repo --dry-run` で候補を確認し、`GH_TOKEN` を渡して `wt-clean /path/to/repo` を実行します。dry-run は fetch せず手元の参照を使います。24時間以内の更新、未追跡・未コミット、node_modules 以外の無視ファイルなどがある worktree は残します。
 `codex-impl` と `codex-review` は、作業先の空きが 10 GiB 未満なら起動しません。
 

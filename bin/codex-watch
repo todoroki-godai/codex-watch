@@ -26,6 +26,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_codex_common.sh"
 
 set -euo pipefail
 
+case "${1:-}" in
+  ack|pending|started) exec "${CODEX_WATCH_GUARD:-$HOME/.claude/hooks/codex-watch-guard.py}" "$@" ;;
+esac
+
 RUN_ID="${1:?run id を指定してください}"
 STALL_SEC="${2:-${CODEX_WATCH_STALL_SEC:-180}}"
 MAX_SEC="${3:-3600}"
