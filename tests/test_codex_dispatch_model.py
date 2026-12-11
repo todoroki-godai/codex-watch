@@ -14,7 +14,7 @@ from test_codex_review_cli import (
 )
 
 HASH_LINE = "同じかの確かめ（作った結果・写し・反映先が元と一致するか）は、両側を同じ並び・同じ形で要約したハッシュと件数の一致で済ませ、全件を読んで1件ずつ照合しない。ずれたときだけ中身を開いて差を探す。"
-ASTRA = "gpt-6.2-astra"
+ASTRA = "gpt-6.3-astra"
 SOL = "gpt-6.2-sol"
 TERRA = "gpt-6.1-terra"
 REASON = "③ 永続データ移行の復元手順に波及する"
@@ -98,7 +98,7 @@ def check_dispatch(result, path, launcher, model, reason=None):
     guidance = ("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
                 if launcher == "review" else
                 "判断の要らない機械作業は gpt-6-luna、通常は gpt-6.1-terra、大事な場面・難しい作業は gpt-6.2-sol、全体の設計・設計し直しは ")
-    guidance += f"{'astra' if launcher == 'review' else 'gpt-6.2-astra'}（理由の指定が必要）を {option} で指定"
+    guidance += f"{'astra' if launcher == 'review' else 'gpt-6.3-astra'}（理由の指定が必要）を {option} で指定"
     assert model_lines == [f"モデル: {model}（{guidance}）"]
     return state
 
