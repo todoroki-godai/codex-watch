@@ -97,8 +97,8 @@ def check_dispatch(result, path, launcher, model, reason=None):
     option = f"CODEX_{launcher.upper()}_MODEL"
     guidance = ("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
                 if launcher == "review" else
-                "判断の要らない機械作業は gpt-6-luna、通常は gpt-6.1-terra、大事な場面・難しい作業は gpt-6.2-sol、全体の設計・設計し直しは ")
-    guidance += f"{'astra' if launcher == 'review' else 'gpt-6.3-astra'}（理由の指定が必要）を {option} で指定"
+                "判断の要らない機械作業は luna、通常は terra、大事な場面・難しい作業は sol、全体の設計・設計し直しは ")
+    guidance += f"astra（理由の指定が必要）を {option} で指定"
     assert model_lines == [f"モデル: {model}（{guidance}）"]
     return state
 
@@ -153,9 +153,9 @@ def test_missing_model_rejected_without_codex(dispatch, tmp_path, launcher, mode
     check_rejected(result, tmp_path)
     assert "拒否: モデルの指定がありません" in result.stderr
     assert option in result.stderr
-    guidance = ("通常は gpt-6.2-sol、全体の設計・レビューの繰り返し・設計し直しは "
+    guidance = ("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
                 "astra（理由の指定が必要）を使用してください。" if launcher == "review" else
-                "判断の要らない機械作業は gpt-6-luna、通常は gpt-6.1-terra、大事な場面・難しい作業は gpt-6.2-sol、\n"
+                "判断の要らない機械作業は luna、通常は terra、大事な場面・難しい作業は sol、\n"
                 "全体の設計・設計し直しは astra（理由の指定が必要）を使用してください。")
     assert guidance in result.stderr
     assert not (tmp_path / "probe").exists()
@@ -310,7 +310,7 @@ def test_model_reason_failure_is_fail_open(dispatch, tmp_path, monkeypatch):
         shutil.copytree(BIN_DIR.parent / name, copy / name)
     preflight = copy / 'lib/codex_dispatch_model.py'
     source = preflight.read_text()
-    original = '    if model == "gpt-6-luna":'
+    original = '    if model == MODEL_ALIASES["luna"]:'
     assert source.count(original) == 1
     preflight.write_text(source.replace(original, '    raise RuntimeError("fixture")\n' + original))
     monkeypatch.setattr(module, 'BIN_DIR', copy / 'bin')

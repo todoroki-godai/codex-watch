@@ -8,6 +8,8 @@ import sys
 from round_gate import is_single_line
 
 ASTRA_MODEL = re.compile(r"gpt-\d+(?:\.\d+)*-astra(?:[-_.][a-z0-9]+)*")
+MODEL_ALIASES = {"terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol",
+                 "astra": "gpt-6.3-astra", "luna": "gpt-6-luna"}
 
 
 def valid_model(model):
@@ -34,7 +36,7 @@ def astra_reason(model, raw, kind="", gate_json="", must_only="no"):
 
 
 def model_reason(model, raw):
-    if model == "gpt-6-luna":
+    if model == MODEL_ALIASES["luna"]:
         return ""
     try:
         raw.encode("utf-8")
@@ -50,17 +52,16 @@ def main():
     if not model.strip():
         print(f"拒否: モデルの指定がありません。{model_option} を付けて起動し直してください。", file=sys.stderr)
         if model_option == "CODEX_REVIEW_MODEL":
-            print("通常は gpt-6.2-sol、全体の設計・レビューの繰り返し・設計し直しは "
+            print("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
                   "astra（理由の指定が必要）を使用してください。", file=sys.stderr)
         else:
-            print("判断の要らない機械作業は gpt-6-luna、通常は gpt-6.1-terra、大事な場面・難しい作業は gpt-6.2-sol、", file=sys.stderr)
+            print("判断の要らない機械作業は luna、通常は terra、大事な場面・難しい作業は sol、", file=sys.stderr)
             print("全体の設計・設計し直しは astra（理由の指定が必要）を使用してください。", file=sys.stderr)
         return 2
     if not valid_model(model):
         print(f"拒否: {model_option} には有効なモデル名を1行で指定してください。", file=sys.stderr)
         return 2
-    model = {"terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol",
-             "astra": "gpt-6.3-astra", "luna": "gpt-6-luna"}.get(model, model)
+    model = MODEL_ALIASES.get(model, model)
     try:
         reason = astra_reason(model, os.environ.get("CODEX_ASTRA_REASON", ""), *review)
     except ValueError as error:
@@ -73,7 +74,7 @@ def main():
             print("警告: CODEX_MODEL_REASON の確認に失敗したため起動を続けます。", file=sys.stderr)
             extra_reason = ""
         if extra_reason is None:
-            print("拒否: luna 以外を使うときは CODEX_MODEL_REASON に luna で足りない理由を1行書いてください（例: CODEX_MODEL_REASON='設計の判断が要る'）。判断の要らない機械作業は gpt-6-luna。", file=sys.stderr)
+            print("拒否: luna 以外を使うときは CODEX_MODEL_REASON に luna で足りない理由を1行書いてください（例: CODEX_MODEL_REASON='設計の判断が要る'）。判断の要らない機械作業は luna。", file=sys.stderr)
             return 2
     # Review retains its two-line protocol; impl adds the reason as line three.
     print(reason)
