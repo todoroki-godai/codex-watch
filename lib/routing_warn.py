@@ -2,6 +2,7 @@
 """Observe routing without changing dispatch authority. Never persist raw adapter output."""
 import datetime
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -11,7 +12,12 @@ import sys
 import selectors
 import time
 
-BUDGET_SECONDS = 30
+try:
+    BUDGET_SECONDS = float(os.environ.get('CODEX_ROUTING_BUDGET_SECONDS', '30'))
+    if not math.isfinite(BUDGET_SECONDS) or BUDGET_SECONDS <= 0:
+        BUDGET_SECONDS = 30
+except ValueError:
+    BUDGET_SECONDS = 30
 STAGES = ('A', '1', '2', '3', 'B')
 MAX_OUTPUT = 65536
 
