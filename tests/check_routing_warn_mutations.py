@@ -16,17 +16,22 @@ HELPER = 'lib/routing_warn.py'
 CLI = 'bin/codex-review'
 TEST = 'tests/test_routing_warn.py'
 cases = [
-    ('positive-comment', [(HELPER, 'BUDGET_SECONDS = 30', 'BUDGET_SECONDS = 30  # equivalent')], 'test_dispatch_outcomes and pass', True),
-    ('01-no-whole-bound', [(HELPER, 'child.wait(timeout=BUDGET_SECONDS + 1)', 'child.wait(timeout=None)')], 'test_whole_budget', False),
+    ('positive-comment', [(HELPER, "BUDGET_SECONDS = float(os.environ.get('CODEX_ROUTING_BUDGET_SECONDS', '30'))", "BUDGET_SECONDS = float(os.environ.get('CODEX_ROUTING_BUDGET_SECONDS', '30'))  # equivalent")], 'test_dispatch_outcomes and pass', True),
+    ('01-no-whole-bound', [(HELPER, 'else BUDGET_SECONDS + 1)', 'else None)')], 'test_whole_budget', False),
     ('02-no-sigint-reset', [(HELPER, 'signal.signal(signal.SIGINT, signal.SIG_DFL)', 'signal.signal(signal.SIGINT, signal.SIG_IGN)')], 'test_detached_worker_cleanup', False),
     ('03-short-write', [(HELPER, 'line = line[written:]', "line = b''")], 'test_short_write', False),
-    ('04-weaken-bound', [(HELPER, 'child.wait(timeout=BUDGET_SECONDS + 1)', 'child.wait(timeout=BUDGET_SECONDS + 100)')], 'test_whole_budget', False),
+    ('04-weaken-bound', [(HELPER, 'else BUDGET_SECONDS + 1)', 'else BUDGET_SECONDS + 100)')], 'test_whole_budget', False),
     ('05-swap-fields', [(HELPER, 'target=target, kind=kind,', 'target=kind, kind=target,')], 'test_record_arguments', False),
     ('06-disable-test', [(TEST, "    assert [r['dispatch_id'] for r in rows] ==", "    assert True or [r['dispatch_id'] for r in rows] =="),
                          (HELPER, 'line = line[written:]', "line = b''")], 'test_short_write', False),
     ('07-zero-write-loop', [(HELPER, 'if written <= 0:', 'if written < 0:')], 'test_short_write', False),
     ('08-aggregate-stop', [('README.md', '        broken += 1', '        raise')], 'test_readme_aggregation', False),
     ('09-no-record', [(HELPER, 'written = os.write(fd, line)', 'written = len(line)')], 'test_dispatch_outcomes and pass', False),
+    ('10-ignore-environment', [(HELPER, "float(os.environ.get('CODEX_ROUTING_BUDGET_SECONDS', '30'))", '30')], 'test_budget_environment', False),
+    ('11-default-29', [(HELPER, "'CODEX_ROUTING_BUDGET_SECONDS', '30'", "'CODEX_ROUTING_BUDGET_SECONDS', '29'")], 'test_budget_environment', False),
+    ('12-accept-negative', [(HELPER, 'BUDGET_SECONDS <= 0', 'BUDGET_SECONDS == 0')], 'test_budget_environment', False),
+    ('13-accept-zero', [(HELPER, 'BUDGET_SECONDS <= 0', 'BUDGET_SECONDS < 0')], 'test_budget_environment', False),
+    ('14-invalid-29', [(HELPER, 'except ValueError:\n    BUDGET_SECONDS = 30', 'except ValueError:\n    BUDGET_SECONDS = 29')], 'test_budget_environment', False),
 ]
 # The disable-test mutation must still be caught by an independent write-progress assertion.
 # All copies have the current uncommitted implementation as base (commits forbidden for this run).

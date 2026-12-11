@@ -149,12 +149,12 @@ def test_budget_environment(value, expected):
     if value is not None:
         env['CODEX_ROUTING_BUDGET_SECONDS'] = value
     result = subprocess.run([sys.executable, '-c', 'import routing_warn; print(routing_warn.BUDGET_SECONDS)'],
-                            env=dict(env, PYTHONPATH=str(ROOT / 'lib')), capture_output=True, text=True, check=True)
+                            env=dict(env, PYTHONPATH=os.pathsep.join([str(ROOT / 'lib'), env.get('PYTHONPATH', '')])), capture_output=True, text=True, check=True)
     assert float(result.stdout) == expected
 
 
 def test_dispatch_timeout(tmp_path, fake_bin, monkeypatch):
-    monkeypatch.setenv('CODEX_ROUTING_BUDGET_SECONDS', '2')
+    monkeypatch.setenv('CODEX_ROUTING_BUDGET_SECONDS', '5')
     fifo = tmp_path / 'alive.fifo'
     os.mkfifo(fifo)
     fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
@@ -165,7 +165,7 @@ def test_dispatch_timeout(tmp_path, fake_bin, monkeypatch):
         result, state, before = dispatch(tmp_path, fake_bin, monkeypatch, p, timeout=38)
         elapsed = time.monotonic() - started
         entry = check_dispatch(result, state, before, 'timeout')
-        assert 1 <= elapsed < 12
+        assert 4 <= elapsed < 15
         assert entry['reasons'][0] == '時間切れ'
         assert set(entry['reasons'][1:]) <= {'履歴照合失敗', '対象SHA未取得', '対象同一性未取得'}
         assert os.read(fd, 16) == b'ready'
@@ -338,7 +338,7 @@ def test_readme_aggregation(tmp_path, broken):
 @pytest.mark.parametrize('mode', ['normal', 'fifo-open', 'fifo-full', 'stderr-full'])
 def test_blocked_dispatch(tmp_path, fake_bin, monkeypatch, mode):
     if mode != 'normal':
-        monkeypatch.setenv('CODEX_ROUTING_BUDGET_SECONDS', '2')
+        monkeypatch.setenv('CODEX_ROUTING_BUDGET_SECONDS', '5')
     state = tmp_path / 'state'
     state.mkdir()
     p = adapter(tmp_path)
@@ -390,11 +390,11 @@ os.execv({sys.executable!r},[{sys.executable!r},*sys.argv[1:]])
         while not (tmp_path / 'sent.txt').exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         assert (tmp_path / 'sent.txt').exists()
-        assert elapsed < (35 if mode == 'normal' else 12)
+        assert elapsed < (35 if mode == 'normal' else 15)
         if mode == 'normal':
             check_dispatch(result, state, before, 'pass')
         else:
-            assert elapsed >= 2
+            assert elapsed >= 5
         if mode == 'stderr-full':
             assert json.loads((state / 'routing-warn.jsonl').read_text())['dispatch_id'] == run_id
     finally:
