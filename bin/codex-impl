@@ -417,12 +417,11 @@ run_codex() {
   if [[ -n "$MODEL_REASON" ]]; then printf 'model_reason=%s\n' "$MODEL_REASON"; fi
   echo "requested_effort=$REQUESTED_EFFORT"
   echo "estimate_min=$ESTIMATE_MIN"
-  echo "started_at=$(date +%s)"
-  echo "started_at_human=$(date '+%Y-%m-%d %H:%M:%S')"
 } > "$STATE_FILE"
 
 # Watch the shell through the last report and Chromium cleanup.
 run_codex </dev/null >"$LOG_FILE" 2>&1 &
 CODEX_PID=$!
-printf 'pid=%s\n' "$CODEX_PID" >> "$STATE_FILE"
+printf 'pid=%s\nstarted_at=%s\nstarted_at_human=%s\n' \
+  "$CODEX_PID" "$(date +%s)" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$STATE_FILE"
 echo "$RUN_ID"

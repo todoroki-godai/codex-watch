@@ -110,6 +110,40 @@ def check_rejected(result, path, prior=()):
     assert tuple((path / "state").glob("*")) == prior
 
 
+def test_impl_state_tracks_outer_process_across_second_boundary(dispatch, tmp_path, fake_bin):
+    bash_env = tmp_path / "bash-env"
+    launch_time = tmp_path / "launch-time"
+    # Advance the clock at the spawn boundary. Managed workers cannot run ps.
+    bash_env.write_text('''trap 'if [[ $BASH_COMMAND == run_codex\\ * ]]; then
+        before=$(date +%s)
+        while [[ $(date +%s) == "$before" ]]; do sleep 0.01; done
+        date +%s > "$WATCH_TEST_LAUNCH_TIME"
+    fi' DEBUG
+''')
+    codex = fake_bin / "codex"
+    release = tmp_path / "release"
+    codex.write_text(codex.read_text() + f"\nimport time\nwhile not Path({str(release)!r}).exists(): time.sleep(0.01)\n")
+    try:
+        result = dispatch("impl", CODEX_IMPL_MODEL=SOL, BASH_ENV=str(bash_env),
+                          WATCH_TEST_LAUNCH_TIME=str(launch_time))
+        assert result.returncode == 0, result.stderr
+        run_id = result.stdout.strip()
+        state_file = tmp_path / "state" / f"{run_id}.state"
+        state = dict(line.split("=", 1) for line in state_file.read_text().splitlines())
+        assert state["run_id"] == run_id
+        os.kill(int(state["pid"]), 0)
+        process_started = int(launch_time.read_text())
+        assert 0 <= int(state["started_at"]) - process_started <= 5
+        assert state["started_at_human"]
+    finally:
+        release.touch()
+    deadline = time.monotonic() + 5
+    while "continue_count=0\n" not in state_file.read_text() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    settled = dict(line.split("=", 1) for line in state_file.read_text().splitlines())
+    assert settled["first_stop_kind"] == "報告なし" and settled["continue_count"] == "0"
+
+
 @pytest.mark.parametrize("launcher", ["impl", "review"])
 @pytest.mark.parametrize("model", [None, "", " \t　"], ids=["unset", "empty", "whitespace"])
 def test_missing_model_rejected_without_codex(dispatch, tmp_path, launcher, model):
