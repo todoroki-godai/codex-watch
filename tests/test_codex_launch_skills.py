@@ -815,7 +815,7 @@ def test_autoverify_exact_matches_and_reuses_result(launch, kind):
     helper.write_text(source.replace(marker, marker + "    assert signal.alarm(0) == 0\n"))
     result = run(kind, "new-version")
     observed = check_launch(root, result, child, "on:autoverified", 1)
-    assert configs(observed) == {"skills": {"config": [{"path": str(dropped), "enabled": False}]}}
+    assert configs(observed) == {"memories": {"use_memories": False}, "skills": {"config": [{"path": str(dropped), "enabled": False}]}}
     probe, = map(json.loads, (root / "probe-calls").read_text().splitlines())
     work = str(root / "project/nested")
     assert probe["cwd"] == observed["cwd"]
@@ -826,7 +826,7 @@ def test_autoverify_exact_matches_and_reuses_result(launch, kind):
         "-c", 'model_reasoning_effort="low"',
     ]
     assert probe["argv"][-1] == "-"
-    assert configs(probe) == configs(observed)
+    assert configs(probe)["skills"] == configs(observed)["skills"]
     assert "OK" in probe["prompt"] and probe["prompt"] not in observed["prompt"]
     assert "a startup hook failed" not in result.stderr
     assert json.loads(version_file(root).read_text()) == {
@@ -836,9 +836,24 @@ def test_autoverify_exact_matches_and_reuses_result(launch, kind):
     newer = skill("extra", "alternate-codex-home/skills/new/SKILL.md")
     result = run(kind, "new-version", CODEX_HOME=str(root / "alternate-codex-home"))
     observed = check_launch(root, result, child, "on:autoverified", 2)
-    assert configs(observed) == {"skills": {"config": [
+    assert configs(observed) == {"memories": {"use_memories": False}, "skills": {"config": [
         {"path": str(path), "enabled": False} for path in sorted([newer, dropped])
     ]}}
+    assert len((root / "probe-calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("kind", ["impl", "review"])
+@pytest.mark.parametrize("mode", ["default", "keep"])
+def test_autoverify_memories(launch, kind, mode):
+    root, skill, _, run, child = launch
+    kept = skill("agent-browser", "home/.agents/skills/agent-browser/SKILL.md")
+    skill("extra", "home/.codex/skills/unlisted/SKILL.md")
+    plan_probe(root, [("developer", skills_message(("agent-browser", kept)))])
+    settings = {} if mode == "default" else {"CODEX_MEMORIES": "keep"}
+    expected = {"use_memories": False} if mode == "default" else None
+    for count in (1, 2):
+        observed = check_launch(root, run(kind, "new-version", **settings), child, "on:autoverified", count)
+        assert configs(observed).get("memories") == expected
     assert len((root / "probe-calls").read_text().splitlines()) == 1
 
 
