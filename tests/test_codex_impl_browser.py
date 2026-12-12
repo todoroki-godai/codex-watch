@@ -12,7 +12,7 @@ import time
 import pytest
 
 from test_codex_impl_aws import executable
-from test_codex_dispatch_model import DECISION_LINE, DESIGN_LINE
+from test_codex_dispatch_model import DECISION_LINE, DESIGN_LINE, GREP_LINE, LOCAL_TEST_LINE
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
@@ -218,7 +218,9 @@ def launched_prompt(tmp_path, port):
     note, _, body = body.partition(b'\n')
     assert note.decode() == DESIGN_LINE
     note, _, body = body.partition(b'\n')
-    assert note.decode().startswith('手元で回す試験は')
+    assert note.decode() == LOCAL_TEST_LINE
+    note, _, body = body.partition(b'\n')
+    assert note.decode() == GREP_LINE
     return body
 
 
