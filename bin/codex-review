@@ -398,7 +398,14 @@ case "$GATE_TARGET" in
     ;;
 esac
 
-nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
+# Keep the tracked PID alive until the report has been rebuilt from the completed log.
+nohup bash -c '
+  source "$1"; log=$2; report=$3; shift 3
+  "$@"; status=$?
+  rebuild_report_if_needed "$log" "$report" review || true
+  exit "$status"
+' _ "$(dirname "$GATE_PY")/report_rebuild.sh" "$LOG_FILE" "$REPORT_FILE" \
+  "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
 CODEX_PID=$!
 
 {

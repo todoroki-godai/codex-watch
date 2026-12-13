@@ -135,6 +135,51 @@ def _run(
     )
 
 
+@pytest.mark.parametrize('case', ['split', 'valid', 'missing', 'nearest', 'read_sha'])
+def test_review_rebuilds_before_process_exits(fake_bin: Path, tmp_path: Path, case: str):
+    sha, digest = 'a' * 40, '1' * 64
+    header = f'実装着手可\nread_sha={sha}\ncontent_hash={digest}'
+    tail = '## 巡2の確認\n本文'
+    sections = {
+        'split': f'codex\n{header}\nhook: PreToolUse\n実行結果\ncodex\n## 過剰の点検\nなし\nhook: PostToolUse\ncodex\n{tail}\n',
+        'valid': f'codex\n{header}\n{tail}\n',
+        'missing': f'codex\n前置き\nhook: PreToolUse\ncodex\n{tail}\n',
+        'nearest': f'codex\n修正要\n古い判定\nhook: PreToolUse\ncodex\n{header}\nhook: PostToolUse\ncodex\n{tail}\n',
+        'read_sha': f'codex\nread_sha={sha}\ncontent_hash={digest}\nhook: PreToolUse\ncodex\n{tail}\n',
+    }
+    original = f'{header}\n{tail}\n' if case == 'valid' else tail + '\n'
+    (tmp_path / 'output.log').write_text(sections[case] + 'hook: Stop\ntokens used\n100\n')
+    (tmp_path / 'output.report').write_text(original)
+    _write_executable(fake_bin / 'codex', '#!/bin/sh\n' + CONFIG_MODEL_RESPONSE_SH +
+        'while [ "$1" != "-o" ]; do shift; done\ncp "$(dirname "$ARGV_CAPTURE_FILE")/output.report" "$2"\n'
+        'cat "$(dirname "$ARGV_CAPTURE_FILE")/output.log"\n')
+    result = _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False)
+    assert result.returncode == 0, result.stderr
+    state = next((tmp_path / 'state').glob('*.state'))
+    fields = dict(line.split('=', 1) for line in state.read_text().splitlines() if '=' in line)
+    for _ in range(200):
+        try:
+            os.kill(int(fields['pid']), 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail('review process did not exit')
+    report = Path(fields['report']).read_text()
+    if case in ('valid', 'missing'):
+        assert report == original
+    else:
+        assert report.startswith(header if case != 'read_sha' else f'read_sha={sha}\ncontent_hash={digest}')
+        assert tail in report
+        assert 'hook:' not in report and '実行結果' not in report and '古い判定' not in report
+    if case == 'split':
+        assert '## 過剰の点検\nなし' in report
+    env = {**os.environ, 'CODEX_WATCH_DIR': str(tmp_path / 'state')}
+    subprocess.run([str(BIN_DIR / 'codex-status'), fields['run_id']], env=env,
+                   capture_output=True, text=True, check=True, timeout=10)
+    assert Path(fields['report']).read_text() == report
+
+
 def test_cli_generated_prompt_requires_evidence_for_must(fake_bin: Path, tmp_path: Path):
     result = _run(
         fake_bin, tmp_path, review_target="issue:example-org/example-repo#1",

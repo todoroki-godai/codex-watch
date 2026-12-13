@@ -24,17 +24,18 @@ REPORT_REBUILD_VERDICT_REGEX='^(マージ可|マージ不可|修正要|実装着
 # 出力が空なら「取れなかった」と判定する＝失敗を成功扱いにしない）。
 _report_rebuild_extract_sections() {
   local log="$1"
+  local mode="${2:-}"
   [[ -r "$log" ]] || return 1
-  awk -v verdict="$REPORT_REBUILD_VERDICT_REGEX" '
+  awk -v verdict="$REPORT_REBUILD_VERDICT_REGEX" -v mode="$mode" '
     /^codex$/ { f=1; seen=1; first=1; next }
-    /^(user|hook: )/ { if (f) { output=output "\n" }; f=0; next }
+    /^(user|hook: |tokens used$)/ { if (f) { output=output "\n" }; f=0; if ($0 == "user" && mode == "review") { output=""; found=0 }; next }
     f {
       # 最初の判定セクションより前だけを落とす。判定が無ければ全内容を残す。
-      if (first && !found && $0 ~ verdict) { output=""; found=1 }
+      if (first && ($0 ~ verdict || (mode == "review" && /^read_sha=/)) && (!found || mode == "review")) { output=""; found=1 }
       first=0
       output=output $0 "\n"
     }
-    END { if (!seen) exit 1; printf "%s", output }
+    END { if (!seen || (mode == "review" && !found)) exit 1; printf "%s", output }
   ' "$log"
 }
 
@@ -57,6 +58,11 @@ _report_rebuild_has_valid_verdict() {
 rebuild_report_if_needed() {
   local log="$1"
   local report="$2"
+  local mode="${3:-}"
+  # Review state carries kind_label; keep status/watch consistent with dispatch.
+  if [[ -z "$mode" ]] && grep -q '^kind_label=' "${log%.log}.state" 2>/dev/null; then
+    mode=review
+  fi
 
   # 続きのある実装ログには複数回の報告がある。合成せず最新の -o 出力を保持する。
   if [[ -s "$report" && -f "$report.1" ]]; then
@@ -65,9 +71,12 @@ rebuild_report_if_needed() {
   if _report_rebuild_has_valid_verdict "$report"; then
     return 0
   fi
+  if [[ "$mode" == review ]] && [[ ! -s "$report" || "$(head -1 "$report")" == read_sha=* ]]; then
+    return 0
+  fi
 
   local combined
-  combined="$(_report_rebuild_extract_sections "$log")" || return 1
+  combined="$(_report_rebuild_extract_sections "$log" "$mode")" || return 1
   [[ -n "$combined" ]] || return 1
 
   if [[ -s "$report" ]]; then
