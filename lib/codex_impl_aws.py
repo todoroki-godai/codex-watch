@@ -108,6 +108,30 @@ def prepare(config, docs=False):
     return updates
 
 
+def prepare_stg():
+    """Verify the real SSO profile without inherited AWS credentials or endpoints."""
+    profile = 'aws-updater-index-stg'
+    settings = {
+        'AWS_CONFIG_FILE': str(Path.home() / '.aws/config'),
+        'AWS_SHARED_CREDENTIALS_FILE': '/dev/null',
+        'AWS_EC2_METADATA_DISABLED': 'true',
+        'AWS_IGNORE_CONFIGURED_ENDPOINT_URLS': 'true',
+    }
+    probe_env = {k: v for k, v in os.environ.items() if not k.startswith('AWS_')}
+    try:
+        result = subprocess.run(
+            ['aws', 'sts', 'get-caller-identity', '--profile', profile, '--output', 'json'],
+            env=probe_env | settings, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=30, check=True)
+        if json.loads(result.stdout)['Account'] != '669126230735':
+            raise ValueError('unexpected AWS account')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        sys.exit('拒否: stg の AWS 口座を確認できません。SSO ログインとプロファイルを確認してください')
+    return settings | {
+        'AWS_PROFILE': profile, 'CODEX_IMPL_AWS_STATE': profile, 'CODEX_IMPL_AWS_EXPIRATION': '',
+    }
+
+
 def prepare_docker():
     """Preserve the caller's Docker endpoint before switching configuration."""
     updates = {}
@@ -146,7 +170,7 @@ if __name__ == '__main__':
     for name in inherited_names:
         if name.startswith('CODEX_AWS_DOCS_'):
             del os.environ[name]
-    updates = prepare(config, docs=docs)
+    updates = prepare_stg() if sys.argv[1:] == ['--stg'] else prepare(config, docs=docs)
     if updates['CODEX_IMPL_AWS_STATE'] == 'dev-669126230735':
         docker_updates = prepare_docker()
         if 'DOCKER_HOST' in docker_updates:

@@ -21,7 +21,7 @@ cases = [
     ('skip-profiles', 'lib/codex_impl_aws.py', '(data, *profiles.values())', '(data,)', 'config_rejected_before_launch'),
     ('ignore-invalid-config', 'lib/codex_impl_aws.py', "sys.exit('拒否: Codex 設定を読み取り・解析できず判定不能です')", 'pass', 'config_rejected_before_launch or unreadable_config_rejected'),
     ('wrong-account', 'lib/codex_impl_aws.py', "== '669126230735'", "!= '669126230735'", 'failure_has_no_credentials and wrong'),
-    ('remove-deny', 'bin/codex-impl', "print('permissions.codex-impl-dev.filesystem={\"~/.aws\"=\"deny\"' +\n      ''.join(', ' + json.dumps(p, ensure_ascii=False) + '=\"write\"' for p in paths) + '}')", "print('permissions.codex-impl-dev.filesystem={' + ', '.join(json.dumps(p, ensure_ascii=False) + '=\"write\"' for p in paths) + '}')", 'positive_permissions'),
+    ('remove-deny', 'bin/codex-impl', 'aws = \'"~/.aws"="deny"\'', 'aws = \'"~/.aws"="read"\'', 'positive_permissions'),
     ('remove-gitdir', 'bin/codex-impl', 'sys.argv[1:] if p', 'sys.argv[1:2] if p', 'positive_permissions'),
     ('leak-stdout', 'bin/codex-impl', 'unset AWS_ENV_UPDATES', 'echo "$AWS_ENV_UPDATES"\nunset AWS_ENV_UPDATES', 'positive_permissions'),
     ('restore-sandbox', 'bin/codex-impl', 'exec -C "$WORKDIR" ${SANDBOX_ARGS[@]+',
@@ -47,17 +47,26 @@ cases = [
     ('docs-prefix-collision', 'lib/codex_impl_aws.py', "assumed-role/codex-readonly/'", "assumed-role/codex-readonly'", 'docs_failure_never_falls_back and prefix'),
     ('docs-partition-confusion', 'lib/codex_impl_aws.py', "identity['Arn'].startswith('arn:aws:sts::670352692792:assumed-role/codex-readonly/')", "'assumed-role/codex-readonly/' in identity['Arn']", 'docs_failure_never_falls_back and (partition or arn-account)'),
 
-    ('docs-also-get-dev', 'lib/codex_impl_aws.py', '    updates = prepare(config, docs=docs)', '    prepare(config)\n    updates = prepare(config, docs=docs)', 'docs_verified_credentials_and_aliases and ok'),
-    ('docs-fallback-dev', 'lib/codex_impl_aws.py', '    updates = prepare(config, docs=docs)', "    updates = prepare(config, docs=docs)\n    if 'AWS_ACCESS_KEY_ID' not in updates: updates.update(prepare(config))", 'docs_failure_never_falls_back and assume-fail'),
+    ('docs-also-get-dev', 'lib/codex_impl_aws.py', '    updates = prepare_stg()', '    prepare(config)\n    updates = prepare_stg()', 'docs_verified_credentials_and_aliases and ok'),
+    ('docs-fallback-dev', 'lib/codex_impl_aws.py', '    if updates[\'CODEX_IMPL_AWS_STATE\']', "    if 'AWS_ACCESS_KEY_ID' not in updates: updates.update(prepare(config))\n    if updates['CODEX_IMPL_AWS_STATE']", 'docs_failure_never_falls_back and assume-fail'),
     ('docs-invalid-declaration', 'bin/_codex_common.sh', "if account != 'docs-ro':", 'if False:', 'invalid_declaration_rejected and dev'),
     ('docs-select-dev', 'lib/codex_impl_aws.py', "    docs = sys.argv[1:] == ['docs-ro']", '    docs = False', 'docs_verified_credentials_and_aliases and ok'),
-    ('docs-standard-dev-credentials', 'lib/codex_impl_aws.py', '    updates = prepare(config, docs=docs)', "    updates = prepare(config, docs=docs)\n    if docs: updates.update(AWS_ACCESS_KEY_ID='DEVFAKEKEY', AWS_SECRET_ACCESS_KEY='devsecret', AWS_SESSION_TOKEN='devtok')", 'docs_launch_real_export'),
+    ('docs-standard-dev-credentials', 'lib/codex_impl_aws.py', "    if updates['CODEX_IMPL_AWS_STATE']", "    if docs: updates.update(AWS_ACCESS_KEY_ID='DEVFAKEKEY', AWS_SECRET_ACCESS_KEY='devsecret', AWS_SESSION_TOKEN='devtok')\n    if updates['CODEX_IMPL_AWS_STATE']", 'docs_launch_real_export'),
     # Additional bypass classes: declaration filesystem type and byte decoding.
     ('docs-unreadable-declaration', 'bin/_codex_common.sh', 'except (OSError, UnicodeError):\n    sys.exit(1)\nif account', "except (OSError, UnicodeError):\n    account = 'docs-ro'\nif account", 'invalid_declaration_rejected and (directory or dangling)'),
     ('docs-invalid-encoding', 'bin/_codex_common.sh', 'read_text().strip()\nexcept (OSError, UnicodeError):\n    sys.exit(1)\nif account', "read_text(errors='ignore').strip()\nexcept (OSError, UnicodeError):\n    sys.exit(1)\nif account", 'invalid_declaration_rejected'),
     ('docs-template-dev-key', 'templates/codex-docs-ro.aws-config', '$AWS_ACCESS_KEY_ID', '${DEV_KEY:-DEVFAKEKEY}', 'real_export_credentials and flag and True'),
     ('positive-docs-json-space', 'templates/codex-docs-ro.aws-config', '{"Version":1,', '{"Version": 1, ', 'real_export_credentials and flag and True'),
 
+    ('stg-accept-prod', 'bin/codex-impl', '= aws-updater-index-stg ]; then', '= aws-updater-index-prod ]; then', 'stg_rejects_other_profiles and prod'),
+    ('stg-accept-other', 'bin/codex-impl', '= aws-updater-index-stg ]; then', '= other ]; then', 'stg_rejects_other_profiles and [other]'),
+    ('stg-match-shell-option', 'bin/codex-impl', 'if [ "${CODEX_IMPL_AWS_PROFILE:-}" = aws-updater-index-stg ]; then', 'if [[ "${CODEX_IMPL_AWS_PROFILE:-}" == aws-updater-index-stg ]]; then', 'stg_rejects_other_profiles and [AWS-UPDATER-INDEX-STG]'),
+    ('stg-ignore-account', 'lib/codex_impl_aws.py', "if json.loads(result.stdout)['Account'] != '669126230735':", 'if False:', 'stg_rejects_unverified_identity and wrong'),
+    ('stg-ignore-exit', 'lib/codex_impl_aws.py', 'timeout=30, check=True)\n        if json.loads', 'timeout=30, check=False)\n        if json.loads', 'stg_rejects_unverified_identity and expired'),
+    ('stg-coerce-account', 'lib/codex_impl_aws.py', "json.loads(result.stdout)['Account'] !=", "str(json.loads(result.stdout)['Account']) !=", 'stg_rejects_unverified_identity and numeric'),
+    ('stg-inherit-probe-env', 'lib/codex_impl_aws.py', 'env=probe_env | settings', 'env=dict(os.environ) | settings', 'stg_launches_with_verified_profile'),
+    ('stg-widen-read', 'bin/codex-impl', '    aws +=', '    aws = \'"~/.aws"="read"\'\n    aws +=', 'stg_launches_with_verified_profile'),
+    ('positive-stg-equivalent', 'lib/codex_impl_aws.py', "['Account'] != '669126230735':", "['Account'] not in ('669126230735',):", 'stg_launches_with_verified_profile'),
 ]
 TRACE_WRAPPER = r'''import json,os,runpy,sys
 from pathlib import Path
@@ -81,6 +90,8 @@ finally:
 '''
 results = []
 for name, filename, old, new, select in cases:
+    if sys.argv[1:] and not name.startswith(tuple(sys.argv[1:])):
+        continue
     folder = OUT / name
     if folder.exists():
         shutil.rmtree(folder)
@@ -154,12 +165,12 @@ for name, filename, old, new, select in cases:
                   transformation={'file':filename,'old':old,'new':new},
                   summary=result.stdout.strip().splitlines()[-1])
     # Restore the isolated copy too; preserve only diff/trace/test evidence.
-    restored = []
-    for relative in dict.fromkeys((filename, 'bin/codex-impl')):
-        target = folder / relative
-        target.write_bytes((ROOT / relative).read_bytes())
-        restored.append(target.read_bytes() == (ROOT / relative).read_bytes())
-    record['restored'] = all(restored)
+    files = dict.fromkeys((filename, 'bin/codex-impl'))
+    for relative in files:
+        (folder / relative).write_bytes((ROOT / relative).read_bytes())
+    restored = [hashlib.sha256(b''.join(hashlib.sha256((base / relative).read_bytes()).digest()
+                                      for relative in files)).digest() for base in (folder, ROOT)]
+    record['restored'] = restored[0] == restored[1]
     record['ok'] = record['ok'] and record['restored']
     results.append(record)
     print(json.dumps(record, ensure_ascii=False), flush=True)
@@ -167,4 +178,4 @@ for name, filename, old, new, select in cases:
 assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT).decode().strip() == BASE
 assert not subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT), 'dirty after mutations'
 print(f"{sum(r['ok'] for r in results)}/{len(results)} mutations verified; worktree clean")
-sys.exit(0 if all(record['ok'] for record in results) else 1)
+sys.exit(0 if results and all(record['ok'] for record in results) else 1)

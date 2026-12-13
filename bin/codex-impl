@@ -115,14 +115,23 @@ if [[ "$MODEL_PREFLIGHT" == *$'\n'* ]]; then MODEL_REASON="${MODEL_PREFLIGHT#*$'
 unset ASTRA_REASON_INPUT MODEL_REASON_INPUT MODEL_PREFLIGHT
 
 # AWS の接続先（AWS_PROFILE / --profile）は依頼文に書かれていてもよい。
-# PJ の宣言で dev または docs 読み取り専用の1組だけを渡す。
+# 既定では PJ の宣言で dev または docs 読み取り専用の1組だけを渡す。
 # 2026-11-06 までは依頼文を文字列で検査して拒否していたが、説明文や削除指示まで止める一方で
 # 行を分けた書き方は通ってしまい、文字列検査では両立しないため撤去した。
 
 prepare_codex_aws_account
 
 # Fail closed before credential preparation or Codex launch; output never includes values.
-python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/codex_impl_aws.py" --check-config "$WORKDIR"
+AWS_HELPER="$(cd "$SCRIPT_DIR/.." && pwd)/lib/codex_impl_aws.py"
+python3 "$AWS_HELPER" --check-config "$WORKDIR"
+AWS_LAUNCH_PROFILE=codex-dev
+if [ "${CODEX_IMPL_AWS_PROFILE:-}" = aws-updater-index-stg ]; then
+  AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" --stg)"
+  AWS_LAUNCH_PROFILE=aws-updater-index-stg
+elif [[ -n "${CODEX_IMPL_AWS_PROFILE:-}" ]]; then
+  echo '拒否: CODEX_IMPL_AWS_PROFILE に指定できるのは aws-updater-index-stg だけです' >&2
+  exit 5
+fi
 
 STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
 mkdir -p "$STATE_DIR"
@@ -266,20 +275,25 @@ SANDBOX_ARGS=(-c 'default_permissions="codex-impl-dev"'
   -c 'permissions.codex-impl-dev.network.enabled=true'
   -c 'shell_environment_policy.inherit="all"'
   -c 'shell_environment_policy.ignore_default_excludes=true'
-  -c 'shell_environment_policy.set.AWS_PROFILE="codex-dev"')
-FILESYSTEM="$(python3 - "$GIT_COMMON_ABS" "$GIT_DIR_ABS" <<'PYFS'
-import json, sys
+  -c "shell_environment_policy.set.AWS_PROFILE=\"$AWS_LAUNCH_PROFILE\"")
+FILESYSTEM="$(CODEX_FS_AWS_PROFILE="$AWS_LAUNCH_PROFILE" python3 - "$GIT_COMMON_ABS" "$GIT_DIR_ABS" <<'PYFS'
+import json, os, sys
 paths = dict.fromkeys(p for p in sys.argv[1:] if p)
 if any(not p.startswith('/') for p in paths):
     sys.exit('git directory must be absolute')
-print('permissions.codex-impl-dev.filesystem={"~/.aws"="deny"' +
+aws = '"~/.aws"="deny"'
+if os.environ['CODEX_FS_AWS_PROFILE'] == 'aws-updater-index-stg':
+    aws += ', "~/.aws/config"="read", "~/.aws/sso/cache"="write", "~/.aws/cli/cache"="write"'
+print('permissions.codex-impl-dev.filesystem={' + aws +
       ''.join(', ' + json.dumps(p, ensure_ascii=False) + '="write"' for p in paths) + '}')
 PYFS
 )"
 SANDBOX_ARGS+=(-c "$FILESYSTEM")
 # Capture only in process memory. Failure to run the helper stops launch, never inherits keys.
 ORIGINAL_PATH="$PATH"
-AWS_ENV_UPDATES="$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/codex_impl_aws.py" "$CODEX_AWS_ACCOUNT")"
+if [[ "$AWS_LAUNCH_PROFILE" == codex-dev ]]; then
+  AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" "$CODEX_AWS_ACCOUNT")"
+fi
 eval "$AWS_ENV_UPDATES"
 unset AWS_ENV_UPDATES
 if [[ "$PATH" != "$ORIGINAL_PATH" ]]; then

@@ -48,6 +48,19 @@ except OSError: sys.exit(1)
     executable(fake / 'aws', '''import json,os,sys
 from pathlib import Path
 with Path(os.environ['TEST_CALLS']).open('a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')
+if 'get-caller-identity' in sys.argv and '--profile' in sys.argv:
+    assert sys.argv[1:] == ['sts', 'get-caller-identity', '--profile', 'aws-updater-index-stg', '--output', 'json']
+    assert {k:v for k,v in os.environ.items() if k.startswith('AWS_')} == {
+        'AWS_CONFIG_FILE': str(Path.home()/'.aws/config'), 'AWS_SHARED_CREDENTIALS_FILE':'/dev/null',
+        'AWS_EC2_METADATA_DISABLED':'true', 'AWS_IGNORE_CONFIGURED_ENDPOINT_URLS':'true'}
+    mode = os.environ.get('TEST_STG_MODE', 'ok')
+    if mode == 'expired':
+        print(json.dumps({'Account':'669126230735', 'detail':'token_FAKE_SENTINEL'}))
+        print('secret_FAKE_SENTINEL', file=sys.stderr)
+        sys.exit(1)
+    if mode == 'malformed': print('{'); sys.exit(0)
+    print(json.dumps({'Account': {'wrong':'682251233834', 'numeric':669126230735}.get(mode, '669126230735')}))
+    sys.exit(0)
 docs=os.environ.get('TEST_DOCS_MODE','assume-fail')
 if 'export-credentials' in sys.argv and 'aws-updater-bc-dev' in sys.argv:
     Path(os.environ['TEST_DOCS_PROBE']).write_text('true')
@@ -162,7 +175,7 @@ p=Path(os.environ['TEST_CAPTURE'])
 p.write_text(json.dumps(r))
 Path(os.environ['TEST_DONE']).touch()
 ''')
-    def run(mode='ok', extra=None, *, config_text=None, config_at='home', reject=False, unreadable=False, declaration=None):
+    def run(mode='ok', extra=None, *, config_text=None, config_at='home', reject=False, unreadable=False, declaration=None, rejected_calls=()):
         if declaration is not None:
             target = work / '.claude/codex-aws-account'
             target.parent.mkdir(exist_ok=True)
@@ -212,9 +225,11 @@ Path(os.environ['TEST_DONE']).touch()
             assert not result.stdout
             assert not (tmp_path / 'capture').exists()
             assert not (tmp_path / 'done').exists()
-            assert not (tmp_path / 'calls').exists(), 'AWS preparation ran before config validation'
+            calls = tmp_path / 'calls'
+            assert ([json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []) == list(rejected_calls)
             assert not list(state.glob('*.state'))
             assert 'prod_DUMMY_' not in result.stderr
+            assert not any(secret in result.stderr for secret in SECRETS)
             return result
         assert result.returncode == 0, result.stdout + result.stderr
         deadline = time.monotonic() + 8
@@ -245,6 +260,43 @@ def settings(child):
             # Each override is parsed with TOML, so quoted/spaced paths are checked semantically.
             values.update(tomllib.loads(argv[i+1]))
     return values
+
+
+STG_PROFILE = 'aws-updater-index-stg'
+STG_CALL = ['sts', 'get-caller-identity', '--profile', STG_PROFILE, '--output', 'json']
+
+
+@pytest.mark.parametrize('profile', ['aws-updater-index-prod', 'other', STG_PROFILE + ' ', STG_PROFILE + '\n',
+                                     STG_PROFILE.upper(), STG_PROFILE.replace('-', '－')])
+def test_stg_rejects_other_profiles(launch, profile):
+    shell_options = launch.work.parent / 'bash-env'
+    shell_options.write_text('shopt -s nocasematch\n')
+    launch(extra={'CODEX_IMPL_AWS_PROFILE': profile, 'BASH_ENV': str(shell_options)}, reject=True)
+
+
+@pytest.mark.parametrize('mode', ['wrong', 'expired', 'numeric', 'malformed'])
+def test_stg_rejects_unverified_identity(launch, mode):
+    launch(extra={'CODEX_IMPL_AWS_PROFILE': STG_PROFILE, 'TEST_STG_MODE': mode},
+           reject=True, rejected_calls=[STG_CALL])
+
+
+def test_stg_launches_with_verified_profile(launch):
+    child, fields, calls = launch(extra={'CODEX_IMPL_AWS_PROFILE': STG_PROFILE},
+                                 config_text='[shell_environment_policy.set]\nAWS_PROFILE="other"\n')
+    assert calls == [STG_CALL]
+    assert fields['aws'] == STG_PROFILE and fields['aws_expiration'] == ''
+    assert child['keys_absent'] and child['shell_keys_absent']
+    config = settings(child)
+    assert config['shell_environment_policy']['set']['AWS_PROFILE'] == STG_PROFILE
+    assert child['env'] == {
+        'AWS_PROFILE': STG_PROFILE, 'AWS_CONFIG_FILE': str(launch.work.parent / 'home/.aws/config'),
+        'AWS_SHARED_CREDENTIALS_FILE': '/dev/null', 'AWS_EC2_METADATA_DISABLED': 'true',
+        'AWS_IGNORE_CONFIGURED_ENDPOINT_URLS': 'true',
+    }
+    assert config['permissions']['codex-impl-dev']['filesystem'] == {
+        '~/.aws': 'deny', '~/.aws/config': 'read', '~/.aws/sso/cache': 'write',
+        '~/.aws/cli/cache': 'write', launch.common: 'write', launch.gitdir: 'write',
+    }
 
 
 def test_positive_permissions_environment(launch):
