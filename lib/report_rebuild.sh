@@ -32,7 +32,7 @@ _report_rebuild_extract_sections() {
     f {
       # 最初の判定セクションより前だけを落とす。判定が無ければ全内容を残す。
       if (mode == "review") {
-        if (first && $0 ~ verdict) candidate=$0
+        if (!found && first && $0 ~ verdict) candidate=$0
         else if (candidate && !candidate_sha && /^read_sha=/) candidate_sha=$0
         else if (candidate_sha && /^content_hash=/) { output=candidate "\n" candidate_sha "\n"; found=1; candidate=candidate_sha="" }
         else candidate=candidate_sha=""

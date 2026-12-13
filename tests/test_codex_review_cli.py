@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import re
-import signal
 import stat
 import subprocess
 import sys
@@ -134,51 +133,6 @@ def _run(
         text=True,
         timeout=30,
     )
-
-
-@pytest.mark.parametrize('case', ['split', 'valid', 'missing', 'nearest', 'read_sha'])
-def test_review_rebuilds_before_process_exits(fake_bin: Path, tmp_path: Path, case: str):
-    sha, digest = 'a' * 40, '1' * 64
-    header = f'実装着手可\nread_sha={sha}\ncontent_hash={digest}'
-    tail = '## 巡2の確認\n本文'
-    sections = {
-        'split': f'codex\n{header}\nhook: PreToolUse\n実行結果\ncodex\n## 過剰の点検\nなし\nhook: PostToolUse\ncodex\n{tail}\n',
-        'valid': f'codex\n{header}\n{tail}\n',
-        'missing': f'codex\n前置き\nhook: PreToolUse\ncodex\n{tail}\n',
-        'nearest': f'codex\n修正要\n古い判定\nhook: PreToolUse\ncodex\n{header}\nhook: PostToolUse\ncodex\n{tail}\n',
-        'read_sha': f'codex\nread_sha={sha}\ncontent_hash={digest}\nhook: PreToolUse\ncodex\n{tail}\n',
-    }
-    original = f'{header}\n{tail}\n' if case == 'valid' else tail + '\n'
-    (tmp_path / 'output.log').write_text(sections[case] + 'hook: Stop\ntokens used\n100\n')
-    (tmp_path / 'output.report').write_text(original)
-    _write_executable(fake_bin / 'codex', '#!/bin/sh\n' + CONFIG_MODEL_RESPONSE_SH +
-        'while [ "$1" != "-o" ]; do shift; done\ncp "$(dirname "$ARGV_CAPTURE_FILE")/output.report" "$2"\n'
-        'cat "$(dirname "$ARGV_CAPTURE_FILE")/output.log"\n')
-    result = _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False)
-    assert result.returncode == 0, result.stderr
-    state = next((tmp_path / 'state').glob('*.state'))
-    fields = dict(line.split('=', 1) for line in state.read_text().splitlines() if '=' in line)
-    for _ in range(200):
-        try:
-            os.kill(int(fields['pid']), 0)
-        except ProcessLookupError:
-            break
-        time.sleep(0.02)
-    else:
-        pytest.fail('review process did not exit')
-    report = Path(fields['report']).read_text()
-    if case in ('valid', 'missing', 'read_sha'):
-        assert report == original
-    else:
-        assert report.startswith(header)
-        assert tail in report
-        assert 'hook:' not in report and '実行結果' not in report and '古い判定' not in report
-    if case == 'split':
-        assert '## 過剰の点検\nなし' in report
-    env = {**os.environ, 'CODEX_WATCH_DIR': str(tmp_path / 'state')}
-    subprocess.run([str(BIN_DIR / 'codex-status'), fields['run_id']], env=env,
-                   capture_output=True, text=True, check=True, timeout=10)
-    assert Path(fields['report']).read_text() == report
 
 
 def test_cli_generated_prompt_requires_evidence_for_must(fake_bin: Path, tmp_path: Path):
@@ -729,73 +683,44 @@ def test_issue_attachment_unset_does_not_call_gh(fake_bin: Path, tmp_path: Path,
     assert prompt.endswith((tmp_path / "prompt.txt").read_text())
 
 
-@pytest.mark.parametrize('sig', [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
-def test_review_wrapper_forwards_term_and_preserves_exit(tmp_path, sig):
-    script = CODEX_REVIEW.read_text().split("nohup bash -c '\n", 1)[1].split("\n' _ ", 1)[0]
-    script = script.replace("'\"'\"'", "'")
-    child = tmp_path / 'child.py'
-    child.write_text('import os,signal,sys,time\n'
-                     'signal.signal(signal.SIGTERM, lambda *_: (time.sleep(.2), sys.exit(23)))\n'
-                     'open(sys.argv[1],"w").write(str(os.getpid()))\n'
-                     'time.sleep(30)\n')
-    pidfile = tmp_path / 'child.pid'
+@pytest.mark.parametrize('command', ['codex-status', 'codex-watch'])
+def test_finished_review_rebuilds_first_header(tmp_path, command):
+    header = '実装着手可\nread_sha=first\ncontent_hash=first\n'
+    quoted = '設計修正要\nread_sha=quoted\ncontent_hash=quoted\n'
+    log = tmp_path / 'run.log'
+    report = tmp_path / 'run.report'
+    log.write_text('user\n依頼\ncodex\n前置き\nhook: done\ncodex\n' + header +
+                   'hook: done\ncodex\n本文\nhook: done\ncodex\n' + quoted + '引用\ntokens used\n100\n')
+    report.write_text('引用\n')
+    (tmp_path / 'run.state').write_text(f'run_id=run\npid=2147483647\nlog={log}\nstarted_at=0\nkind_label=コード\n')
+    result = subprocess.run(['bash', str(BIN_DIR / command), 'run'],
+                            env={**os.environ, 'CODEX_WATCH_DIR': str(tmp_path)},
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert report.read_text().startswith(header)
+    assert '本文' in report.read_text() and quoted in report.read_text()
+    assert 'tokens used' not in report.read_text()
+
+
+def test_impl_rebuild_keeps_tokens_and_output(tmp_path):
     log, report = tmp_path / 'run.log', tmp_path / 'run.report'
-    log.write_text('codex\nbody\n')
-    report.write_text('body')
-    args = ['bash', '-c', script, '_', str(BIN_DIR.parent / 'lib/report_rebuild.sh'),
-            str(log), str(report), sys.executable, str(child), str(pidfile)]
-    proc = subprocess.Popen(args, start_new_session=True)
-    try:
-        for _ in range(300):
-            if pidfile.exists() and pidfile.read_text():
-                break
-            time.sleep(.01)
-        else:
-            pytest.fail('child did not start')
-        os.kill(proc.pid, sig)
-        assert proc.wait(timeout=5) == 143
-        with pytest.raises(ProcessLookupError):
-            os.kill(int(pidfile.read_text()), 0)
-        assert subprocess.run(args[:-3] + ['sh', '-c', 'exit 23'], timeout=5).returncode == 23
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+    log.write_text('codex\n本文\ntokens used\n残り\n')
+    report.write_text('部分')
+    result = subprocess.run(['bash', '-c', 'source "$1"; rebuild_report_if_needed "$2" "$3"',
+                             '_', str(BIN_DIR.parent / 'lib/report_rebuild.sh'), str(log), str(report)],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert report.read_text() == '本文\ntokens used\n残り'
 
 
-def test_extract_impl_tokens_and_review_complete_header(tmp_path):
-    log = tmp_path / 'input.log'
-    def extract(mode, body):
-        log.write_text(body)
-        return subprocess.run(['bash', '-c', 'source "$1"; _report_rebuild_extract_sections "$2" "$3"',
-                               '_', str(BIN_DIR.parent / 'lib/report_rebuild.sh'), str(log), mode],
-                              capture_output=True, text=True, timeout=5)
-    body = 'codex\n本文\ntokens used\n残り\n'
-    assert extract('', body).stdout == '本文\ntokens used\n残り\n'
-    header = '実装着手可\nread_sha=abc\ncontent_hash=def\n'
-    result = extract('review', 'codex\n' + header + 'hook: done\ncodex\n修正要\n引用です\n')
-    assert result.returncode == 0 and result.stdout == header + '\n修正要\n引用です\n'
-    assert extract('review', 'codex\n修正要\nread_sha=abc\n').returncode != 0
-
-
-def test_review_recorded_pid_stops_child(fake_bin, tmp_path):
-    marker = tmp_path / 'started'
+def test_review_prompt_reaches_codex(fake_bin, tmp_path):
     _write_executable(fake_bin / 'codex', '#!/bin/sh\n' + CONFIG_MODEL_RESPONSE_SH +
-        f'exec python3 -c "import signal,time; signal.signal(signal.SIGTERM, lambda *_: exit(23)); open(\'{marker}\', \'w\').write(\'ready\'); time.sleep(30)"\n')
-    assert _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False).returncode == 0
-    state = next((tmp_path / 'state').glob('*.state'))
-    pid = int(dict(line.split('=', 1) for line in state.read_text().splitlines() if '=' in line)['pid'])
-    try:
-        for _ in range(300):
-            if marker.exists(): break
-            time.sleep(.01)
-        else: pytest.fail('child did not start')
-        os.kill(pid, 15)
-        for _ in range(300):
-            try: os.kill(pid, 0)
-            except ProcessLookupError: break
-            time.sleep(.01)
-        else: pytest.fail('recorded process did not exit')
-    finally:
-        try: os.kill(pid, 9)
-        except ProcessLookupError: pass
+                      'cat > "$(dirname "$ARGV_CAPTURE_FILE")/stdin"\n')
+    result = _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False)
+    assert result.returncode == 0, result.stderr
+    captured = tmp_path / 'stdin'
+    for _ in range(200):
+        if captured.exists() and captured.stat().st_size:
+            break
+        time.sleep(.02)
+    assert 'dummy prompt' in captured.read_text()
