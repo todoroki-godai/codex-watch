@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -728,12 +729,13 @@ def test_issue_attachment_unset_does_not_call_gh(fake_bin: Path, tmp_path: Path,
     assert prompt.endswith((tmp_path / "prompt.txt").read_text())
 
 
-def test_review_wrapper_forwards_term_and_preserves_exit(tmp_path):
+@pytest.mark.parametrize('sig', [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+def test_review_wrapper_forwards_term_and_preserves_exit(tmp_path, sig):
     script = CODEX_REVIEW.read_text().split("nohup bash -c '\n", 1)[1].split("\n' _ ", 1)[0]
     script = script.replace("'\"'\"'", "'")
     child = tmp_path / 'child.py'
     child.write_text('import os,signal,sys,time\n'
-                     'signal.signal(signal.SIGTERM, lambda *_: sys.exit(23))\n'
+                     'signal.signal(signal.SIGTERM, lambda *_: (time.sleep(.2), sys.exit(23)))\n'
                      'open(sys.argv[1],"w").write(str(os.getpid()))\n'
                      'time.sleep(30)\n')
     pidfile = tmp_path / 'child.pid'
@@ -750,7 +752,7 @@ def test_review_wrapper_forwards_term_and_preserves_exit(tmp_path):
             time.sleep(.01)
         else:
             pytest.fail('child did not start')
-        os.kill(proc.pid, 15)
+        os.kill(proc.pid, sig)
         assert proc.wait(timeout=5) == 143
         with pytest.raises(ProcessLookupError):
             os.kill(int(pidfile.read_text()), 0)
