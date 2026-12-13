@@ -55,7 +55,7 @@ if 'get-caller-identity' in sys.argv and '--profile' in sys.argv:
         'AWS_EC2_METADATA_DISABLED':'true', 'AWS_IGNORE_CONFIGURED_ENDPOINT_URLS':'true'}
     mode = os.environ.get('TEST_STG_MODE', 'ok')
     if mode == 'expired':
-        print(json.dumps({'Account':'669126230735', 'detail':'token_FAKE_SENTINEL'}))
+        print(json.dumps({'Account':'669126230735', 'Arn':'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_Admin_x/session', 'detail':'token_FAKE_SENTINEL'}))
         print('secret_FAKE_SENTINEL', file=sys.stderr)
         sys.exit(1)
     if mode == 'malformed': print('{'); sys.exit(0)
