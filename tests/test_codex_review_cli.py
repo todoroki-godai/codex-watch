@@ -166,10 +166,10 @@ def test_review_rebuilds_before_process_exits(fake_bin: Path, tmp_path: Path, ca
     else:
         pytest.fail('review process did not exit')
     report = Path(fields['report']).read_text()
-    if case in ('valid', 'missing'):
+    if case in ('valid', 'missing', 'read_sha'):
         assert report == original
     else:
-        assert report.startswith(header if case != 'read_sha' else f'read_sha={sha}\ncontent_hash={digest}')
+        assert report.startswith(header)
         assert tail in report
         assert 'hook:' not in report and '実行結果' not in report and '古い判定' not in report
     if case == 'split':
@@ -726,3 +726,74 @@ def test_issue_attachment_unset_does_not_call_gh(fake_bin: Path, tmp_path: Path,
     assert not (tmp_path / "called").exists()
     prompt = next((tmp_path / "state").glob("*.prompt.*")).read_text()
     assert prompt.endswith((tmp_path / "prompt.txt").read_text())
+
+
+def test_review_wrapper_forwards_term_and_preserves_exit(tmp_path):
+    script = CODEX_REVIEW.read_text().split("nohup bash -c '\n", 1)[1].split("\n' _ ", 1)[0]
+    script = script.replace("'\"'\"'", "'")
+    child = tmp_path / 'child.py'
+    child.write_text('import os,signal,sys,time\n'
+                     'signal.signal(signal.SIGTERM, lambda *_: sys.exit(23))\n'
+                     'open(sys.argv[1],"w").write(str(os.getpid()))\n'
+                     'time.sleep(30)\n')
+    pidfile = tmp_path / 'child.pid'
+    log, report = tmp_path / 'run.log', tmp_path / 'run.report'
+    log.write_text('codex\nbody\n')
+    report.write_text('body')
+    args = ['bash', '-c', script, '_', str(BIN_DIR.parent / 'lib/report_rebuild.sh'),
+            str(log), str(report), sys.executable, str(child), str(pidfile)]
+    proc = subprocess.Popen(args, start_new_session=True)
+    try:
+        for _ in range(300):
+            if pidfile.exists() and pidfile.read_text():
+                break
+            time.sleep(.01)
+        else:
+            pytest.fail('child did not start')
+        os.kill(proc.pid, 15)
+        assert proc.wait(timeout=5) == 143
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pidfile.read_text()), 0)
+        assert subprocess.run(args[:-3] + ['sh', '-c', 'exit 23'], timeout=5).returncode == 23
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_extract_impl_tokens_and_review_complete_header(tmp_path):
+    log = tmp_path / 'input.log'
+    def extract(mode, body):
+        log.write_text(body)
+        return subprocess.run(['bash', '-c', 'source "$1"; _report_rebuild_extract_sections "$2" "$3"',
+                               '_', str(BIN_DIR.parent / 'lib/report_rebuild.sh'), str(log), mode],
+                              capture_output=True, text=True, timeout=5)
+    body = 'codex\n本文\ntokens used\n残り\n'
+    assert extract('', body).stdout == '本文\ntokens used\n残り\n'
+    header = '実装着手可\nread_sha=abc\ncontent_hash=def\n'
+    result = extract('review', 'codex\n' + header + 'hook: done\ncodex\n修正要\n引用です\n')
+    assert result.returncode == 0 and result.stdout == header + '\n修正要\n引用です\n'
+    assert extract('review', 'codex\n修正要\nread_sha=abc\n').returncode != 0
+
+
+def test_review_recorded_pid_stops_child(fake_bin, tmp_path):
+    marker = tmp_path / 'started'
+    _write_executable(fake_bin / 'codex', '#!/bin/sh\n' + CONFIG_MODEL_RESPONSE_SH +
+        f'exec python3 -c "import signal,time; signal.signal(signal.SIGTERM, lambda *_: exit(23)); open(\'{marker}\', \'w\').write(\'ready\'); time.sleep(30)"\n')
+    assert _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False).returncode == 0
+    state = next((tmp_path / 'state').glob('*.state'))
+    pid = int(dict(line.split('=', 1) for line in state.read_text().splitlines() if '=' in line)['pid'])
+    try:
+        for _ in range(300):
+            if marker.exists(): break
+            time.sleep(.01)
+        else: pytest.fail('child did not start')
+        os.kill(pid, 15)
+        for _ in range(300):
+            try: os.kill(pid, 0)
+            except ProcessLookupError: break
+            time.sleep(.01)
+        else: pytest.fail('recorded process did not exit')
+    finally:
+        try: os.kill(pid, 9)
+        except ProcessLookupError: pass

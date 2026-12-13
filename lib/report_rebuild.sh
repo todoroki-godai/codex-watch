@@ -27,11 +27,16 @@ _report_rebuild_extract_sections() {
   local mode="${2:-}"
   [[ -r "$log" ]] || return 1
   awk -v verdict="$REPORT_REBUILD_VERDICT_REGEX" -v mode="$mode" '
-    /^codex$/ { f=1; seen=1; first=1; next }
-    /^(user|hook: |tokens used$)/ { if (f) { output=output "\n" }; f=0; if ($0 == "user" && mode == "review") { output=""; found=0 }; next }
+    /^codex$/ { f=1; seen=1; first=1; candidate=candidate_sha=""; next }
+    /^(user|hook: )/ || (mode == "review" && /^tokens used$/) { if (f) { output=output "\n" }; f=0; if ($0 == "user" && mode == "review") { output=""; found=0 }; next }
     f {
       # 最初の判定セクションより前だけを落とす。判定が無ければ全内容を残す。
-      if (first && ($0 ~ verdict || (mode == "review" && /^read_sha=/)) && (!found || mode == "review")) { output=""; found=1 }
+      if (mode == "review") {
+        if (first && $0 ~ verdict) candidate=$0
+        else if (candidate && !candidate_sha && /^read_sha=/) candidate_sha=$0
+        else if (candidate_sha && /^content_hash=/) { output=candidate "\n" candidate_sha "\n"; found=1; candidate=candidate_sha="" }
+        else candidate=candidate_sha=""
+      } else if (first && !found && $0 ~ verdict) { output=""; found=1 }
       first=0
       output=output $0 "\n"
     }
