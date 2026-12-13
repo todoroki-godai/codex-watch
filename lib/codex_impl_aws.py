@@ -123,9 +123,11 @@ def prepare_stg():
             ['aws', 'sts', 'get-caller-identity', '--profile', profile, '--output', 'json'],
             env=probe_env | settings, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=30, check=True)
-        if json.loads(result.stdout)['Account'] != '669126230735':
-            raise ValueError('unexpected AWS account')
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        identity = json.loads(result.stdout)
+        if (identity['Account'] != '669126230735' or not identity['Arn'].startswith(
+                'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_')):
+            raise ValueError('unexpected AWS identity')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
         sys.exit('拒否: stg の AWS 口座を確認できません。SSO ログインとプロファイルを確認してください')
     return settings | {
         'AWS_PROFILE': profile, 'CODEX_IMPL_AWS_STATE': profile, 'CODEX_IMPL_AWS_EXPIRATION': '',

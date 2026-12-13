@@ -128,7 +128,7 @@ AWS_LAUNCH_PROFILE=codex-dev
 if [ "${CODEX_IMPL_AWS_PROFILE:-}" = aws-updater-index-stg ]; then
   AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" --stg)"
   AWS_LAUNCH_PROFILE=aws-updater-index-stg
-elif [[ -n "${CODEX_IMPL_AWS_PROFILE:-}" ]]; then
+elif [[ ${CODEX_IMPL_AWS_PROFILE+x} ]]; then
   echo '拒否: CODEX_IMPL_AWS_PROFILE に指定できるのは aws-updater-index-stg だけです' >&2
   exit 5
 fi

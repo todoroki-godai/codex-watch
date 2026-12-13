@@ -61,12 +61,17 @@ cases = [
     ('stg-accept-prod', 'bin/codex-impl', '= aws-updater-index-stg ]; then', '= aws-updater-index-prod ]; then', 'stg_rejects_other_profiles and prod'),
     ('stg-accept-other', 'bin/codex-impl', '= aws-updater-index-stg ]; then', '= other ]; then', 'stg_rejects_other_profiles and [other]'),
     ('stg-match-shell-option', 'bin/codex-impl', 'if [ "${CODEX_IMPL_AWS_PROFILE:-}" = aws-updater-index-stg ]; then', 'if [[ "${CODEX_IMPL_AWS_PROFILE:-}" == aws-updater-index-stg ]]; then', 'stg_rejects_other_profiles and [AWS-UPDATER-INDEX-STG]'),
-    ('stg-ignore-account', 'lib/codex_impl_aws.py', "if json.loads(result.stdout)['Account'] != '669126230735':", 'if False:', 'stg_rejects_unverified_identity and wrong'),
-    ('stg-ignore-exit', 'lib/codex_impl_aws.py', 'timeout=30, check=True)\n        if json.loads', 'timeout=30, check=False)\n        if json.loads', 'stg_rejects_unverified_identity and expired'),
-    ('stg-coerce-account', 'lib/codex_impl_aws.py', "json.loads(result.stdout)['Account'] !=", "str(json.loads(result.stdout)['Account']) !=", 'stg_rejects_unverified_identity and numeric'),
+    ('stg-ignore-account', 'lib/codex_impl_aws.py', "identity['Account'] != '669126230735' or", 'False or', 'stg_rejects_unverified_identity and wrong'),
+    ('stg-ignore-exit', 'lib/codex_impl_aws.py', 'timeout=30, check=True)\n        identity = json.loads(result.stdout)', 'timeout=30, check=False)\n        identity = json.loads(result.stdout)', 'stg_rejects_unverified_identity and expired'),
+    ('stg-coerce-account', 'lib/codex_impl_aws.py', "identity['Account'] != '669126230735' or", "str(identity['Account']) != '669126230735' or", 'stg_rejects_unverified_identity and numeric'),
+    ('stg-ignore-arn', 'lib/codex_impl_aws.py', "not identity['Arn'].startswith(\n                'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_')", 'False', 'stg_rejects_unverified_identity and iam'),
+    ('stg-arn-contains', 'lib/codex_impl_aws.py', "identity['Arn'].startswith(\n                'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_')", "'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_' in identity['Arn']", 'stg_rejects_unverified_identity and embedded'),
+    ('stg-arn-role-only', 'lib/codex_impl_aws.py', "identity['Arn'].startswith(\n                'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_')", "'assumed-role/AWSReservedSSO_' in identity['Arn']", 'stg_rejects_unverified_identity and arn-account'),
+    ('stg-empty-profile', 'bin/codex-impl', '${CODEX_IMPL_AWS_PROFILE+x}', '${CODEX_IMPL_AWS_PROFILE:-}', 'stg_rejects_other_profiles'),
+    ('stg-trim-profile', 'bin/codex-impl', '${CODEX_IMPL_AWS_PROFILE+x}', '${CODEX_IMPL_AWS_PROFILE// /}', 'stg_rejects_other_profiles'),
     ('stg-inherit-probe-env', 'lib/codex_impl_aws.py', 'env=probe_env | settings', 'env=dict(os.environ) | settings', 'stg_launches_with_verified_profile'),
     ('stg-widen-read', 'bin/codex-impl', '    aws +=', '    aws = \'"~/.aws"="read"\'\n    aws +=', 'stg_launches_with_verified_profile'),
-    ('positive-stg-equivalent', 'lib/codex_impl_aws.py', "['Account'] != '669126230735':", "['Account'] not in ('669126230735',):", 'stg_launches_with_verified_profile'),
+    ('positive-stg-equivalent', 'lib/codex_impl_aws.py', "['Account'] != '669126230735' or", "['Account'] not in ('669126230735',) or", 'stg_launches_with_verified_profile'),
 ]
 TRACE_WRAPPER = r'''import json,os,runpy,sys
 from pathlib import Path

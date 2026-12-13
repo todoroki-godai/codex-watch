@@ -59,7 +59,12 @@ if 'get-caller-identity' in sys.argv and '--profile' in sys.argv:
         print('secret_FAKE_SENTINEL', file=sys.stderr)
         sys.exit(1)
     if mode == 'malformed': print('{'); sys.exit(0)
-    print(json.dumps({'Account': {'wrong':'682251233834', 'numeric':669126230735}.get(mode, '669126230735')}))
+    arn = 'arn:aws:sts::669126230735:assumed-role/AWSReservedSSO_Admin_x/session'
+    arn = {'iam':'arn:aws:iam::669126230735:user/example', 'embedded':'x'+arn,
+           'arn-account':arn.replace('669126230735', '682251233834'), 'null':None}.get(mode, arn)
+    identity = {'Account': {'wrong':'682251233834', 'numeric':669126230735}.get(mode, '669126230735'), 'Arn':arn}
+    if mode == 'missing-arn': del identity['Arn']
+    print(json.dumps(identity))
     sys.exit(0)
 docs=os.environ.get('TEST_DOCS_MODE','assume-fail')
 if 'export-credentials' in sys.argv and 'aws-updater-bc-dev' in sys.argv:
@@ -266,7 +271,7 @@ STG_PROFILE = 'aws-updater-index-stg'
 STG_CALL = ['sts', 'get-caller-identity', '--profile', STG_PROFILE, '--output', 'json']
 
 
-@pytest.mark.parametrize('profile', ['aws-updater-index-prod', 'other', STG_PROFILE + ' ', STG_PROFILE + '\n',
+@pytest.mark.parametrize('profile', ['', ' ', 'aws-updater-index-prod', 'other', STG_PROFILE + ' ', STG_PROFILE + '\n',
                                      STG_PROFILE.upper(), STG_PROFILE.replace('-', '－')])
 def test_stg_rejects_other_profiles(launch, profile):
     shell_options = launch.work.parent / 'bash-env'
@@ -274,7 +279,7 @@ def test_stg_rejects_other_profiles(launch, profile):
     launch(extra={'CODEX_IMPL_AWS_PROFILE': profile, 'BASH_ENV': str(shell_options)}, reject=True)
 
 
-@pytest.mark.parametrize('mode', ['wrong', 'expired', 'numeric', 'malformed'])
+@pytest.mark.parametrize('mode', ['wrong', 'expired', 'numeric', 'malformed', 'iam', 'embedded', 'arn-account', 'null', 'missing-arn'])
 def test_stg_rejects_unverified_identity(launch, mode):
     launch(extra={'CODEX_IMPL_AWS_PROFILE': STG_PROFILE, 'TEST_STG_MODE': mode},
            reject=True, rejected_calls=[STG_CALL])
