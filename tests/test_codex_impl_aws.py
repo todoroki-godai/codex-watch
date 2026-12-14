@@ -99,7 +99,7 @@ if ('assume-role' in sys.argv and 'aws-updater-bc-dev' in sys.argv) or ('get-cal
     print(json.dumps({'Account':account,'Arn':arn})); sys.exit(0)
 if 'assume-role' in sys.argv:
     assert sys.argv[sys.argv.index('--profile')+1]=='aws-updater-index-stg'
-    assert sys.argv[sys.argv.index('--role-arn')+1]=='arn:aws:iam::669126230735:role/codex-readonly-dev'
+    assert sys.argv[sys.argv.index('--role-arn')+1]=='arn:aws:iam::669126230735:role/codex-readonly-shared'
 assert 'AWS_ENDPOINT_URL_STS' not in os.environ
 mode=os.environ.get('TEST_MODE','ok')
 if 'get-caller-identity' in sys.argv:
@@ -112,7 +112,7 @@ if 'get-caller-identity' in sys.argv:
     if mode=='sts-fail':
         print('secret_FAKE_SENTINEL',file=sys.stderr); sys.exit(1)
     account='682251233834' if mode in ('wrong','rotated') else '669126230735'
-    role={'admin':'AWSReservedSSO_AdministratorAccess_x','other-role':'codex-readonly','prefix':'codex-readonly-dev-evil'}.get(mode,'codex-readonly-dev')
+    role={'admin':'AWSReservedSSO_AdministratorAccess_x','other-role':'codex-readonly','prefix':'codex-readonly-shared-evil'}.get(mode,'codex-readonly-shared')
     arn='arn:aws:sts::'+('682251233834' if mode=='arn-account' else '669126230735')+':assumed-role/'+role+'/codex-impl'
     print(json.dumps({'Account':account,'Arn':arn})); sys.exit(0)
 if mode=='export-fail':
@@ -366,7 +366,7 @@ def test_positive_permissions_environment(launch):
     assert fields['aws'] == 'dev-669126230735'
     assert fields['aws_expiration'] == '2099-01-02T03:04:05+00:00'
     assert calls == [['sts', 'assume-role', '--profile', 'aws-updater-index-stg', '--role-arn',
-                      'arn:aws:iam::669126230735:role/codex-readonly-dev', '--role-session-name',
+                      'arn:aws:iam::669126230735:role/codex-readonly-shared', '--role-session-name',
                       'codex-impl', '--duration-seconds', '3600', '--output', 'json'],
                      ['sts', 'get-caller-identity', '--output', 'json']]
     argv = child['argv']

@@ -83,7 +83,7 @@ def prepare(config, directory, docs=False):
                     '--role-session-name', 'codex-impl', '--duration-seconds', '3600',
                     '--output', 'json'] if docs else
                    ['aws', 'sts', 'assume-role', '--profile', 'aws-updater-index-stg',
-                    '--role-arn', 'arn:aws:iam::669126230735:role/codex-readonly-dev',
+                    '--role-arn', 'arn:aws:iam::669126230735:role/codex-readonly-shared',
                     '--role-session-name', 'codex-impl', '--duration-seconds', '3600',
                     '--output', 'json'])
         data = json.loads(subprocess.run(
@@ -114,7 +114,7 @@ def prepare(config, directory, docs=False):
         verified = (identity['Account'] == '670352692792' and
                     identity['Arn'].startswith('arn:aws:sts::670352692792:assumed-role/codex-readonly/')
                     if docs else identity['Account'] == '669126230735' and
-                    identity['Arn'].startswith('arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/'))
+                    identity['Arn'].startswith('arn:aws:sts::669126230735:assumed-role/codex-readonly-shared/'))
         if verified:
             # STS may take time; do not publish credentials that expired during it.
             if expiration <= dt.datetime.now(dt.timezone.utc):

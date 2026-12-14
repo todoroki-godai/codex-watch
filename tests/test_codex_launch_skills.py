@@ -136,7 +136,7 @@ def launch(tmp_path):
     executable(fake / "aws", """
 import json, sys
 if 'get-caller-identity' in sys.argv:
-    print(json.dumps({'Account': '669126230735', 'Arn': 'arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/codex-impl'}))
+    print(json.dumps({'Account': '669126230735', 'Arn': 'arn:aws:sts::669126230735:assumed-role/codex-readonly-shared/codex-impl'}))
 else:
     print(json.dumps({'Credentials': {'AccessKeyId': 'test', 'SecretAccessKey': 'test',
                       'SessionToken': 'test', 'Expiration': '2099-01-02T03:04:05Z'}}))
