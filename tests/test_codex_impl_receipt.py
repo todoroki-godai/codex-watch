@@ -356,9 +356,9 @@ def test_common_part_research_exempt(check):
 
 
 @pytest.mark.parametrize('field,old,new', [
-    ('', "not volume[0].startswith('なし'):\n        parts =", "(print('MUTANT', file=sys.stderr) and False):\n        parts ="),
+    ('', "not is_research(volume[0]):\n        parts =", "(print('MUTANT', file=sys.stderr) and False):\n        parts ="),
     ('共通部品: なし\n', "parts[0] == 'なし'", "(print('MUTANT', file=sys.stderr) or False)"),
-    ('調査', "not volume[0].startswith('なし'):\n        parts =", "(print('MUTANT', file=sys.stderr) or True):\n        parts ="),
+    ('調査', "not is_research(volume[0]):\n        parts =", "(print('MUTANT', file=sys.stderr) or True):\n        parts ="),
     ('共通部品: 新規\n共通部品: 新規\n', 'len(parts) != 1', "(print('MUTANT', file=sys.stderr) or len(parts) < 1)"),
     ('共通部品: \u3000\n', 'not parts[0]', "(print('MUTANT', file=sys.stderr) or False)"),
 ])
@@ -383,13 +383,13 @@ def test_common_part_after_required_fields(check, missing):
 @pytest.mark.parametrize('missing', ['いま起きている件数', '設計レビュー'])
 def test_common_part_order_mutation(check, missing):
     source = (ROOT / 'lib/receipt_gate.py').read_text()
-    start = source.index("    if not volume[0].startswith('なし'):\n        parts =")
+    start = source.index("    if not is_research(volume[0]):\n        parts =")
     end = source.index("  if header is None:", start)
     block = source[start:end].replace('    ', '  ', 1)
     block = block.replace("        parts =", "        print('MUTANT', file=sys.stderr)\n        parts =", 1)
     source = source[:start] + source[end:]
     anchor = "    if not reason and args.entrypoint == 'codex' and source and source[0].startswith('なし')"
-    source = source.replace(anchor, block.replace("  if not volume", "    if not reason and args.entrypoint == 'codex' and not volume", 1) + anchor)
+    source = source.replace(anchor, block.replace("  if not is_research", "    if not reason and args.entrypoint == 'codex' and not is_research", 1) + anchor)
     body = '直しの出所: なし\n見込み量: 1ファイル・1行\n'
     body += '' if missing == 'いま起きている件数' else 'いま起きている件数: 1件\n'
     body += '' if missing == '設計レビュー' else '設計レビュー: 対象外（試験）\n'
