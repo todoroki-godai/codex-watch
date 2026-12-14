@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
-from receipt_gate import previous_overrun, run
+from receipt_gate import is_research, previous_overrun, run
 
 
 def single_line(value):
@@ -53,7 +53,7 @@ def main():
         f'いま起きている件数: {args.count}',
         f'見込み量: {args.size}',
     ))
-    if not args.size.startswith('なし'):
+    if not is_research(args.size):
         lines.append('ファイル数か行数が1.5倍を超えそうなら書き続けずに止め、超える理由と縮める案を報告する。')
     lines.extend((f'共通部品: {args.common}', f'見込み: {args.minutes}分', f'課題: #{args.issue}'))
     header = '\n'.join(lines) + '\n'

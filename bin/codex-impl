@@ -47,6 +47,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from receipt_gate import is_research
+
 try:
     body = Path(sys.argv[2]).read_bytes()
     expected = f'receipt-gate v1 pass sha256={hashlib.sha256(body).hexdigest()}\n'.encode()
@@ -56,7 +59,7 @@ try:
     if result.returncode != 0 or result.stdout != expected:
         print('拒否: 受領判定の起動または合格行の照合に失敗しました。', file=sys.stderr)
         sys.exit(2)
-    print('research' if any(line.startswith('見込み量:') and line.partition(':')[2].lstrip().startswith('なし')
+    print('research' if any(line.startswith('見込み量:') and is_research(line.partition(':')[2].strip())
                             for line in body.decode('utf-8').splitlines()) else 'implementation')
 except (OSError, ValueError):
     print('拒否: 受領判定の起動または依頼文の読取に失敗しました。', file=sys.stderr)

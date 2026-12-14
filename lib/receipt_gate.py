@@ -13,6 +13,10 @@ RESTART_FIELD = '前回の止まり:'
 RESTART_REASON = f'直前の実装が見込み超過で停止しました。行頭に「{RESTART_FIELD}」と理由・変更点を1行書いてください。'
 
 
+def is_research(volume):
+    return volume.startswith('なし') and not re.search(r'\d+\s*(?:ファイル|行)', volume)
+
+
 def normalize_first(line):
     return re.sub(r'\s+', '', re.sub(r'^[\s*_`#>]*(?:(?:[-+]|\d+[.)])\s+)?|[\s*_`#>]+$', '', line).replace('：', ':'))
 
@@ -147,10 +151,10 @@ def run(args, *, header=None):
             reason = 'レビューの直しには、空でない受領の3行がそれぞれ1行必要です。'
     if not reason:
         volume = [line[len('見込み量:'):].strip() for line in body.splitlines() if line.startswith('見込み量:')]
-        if len(volume) != 1 or not (volume[0].startswith('なし') and volume[0][2:].strip().strip('（）()').strip() or
-                                    re.search(r'\d+\s*ファイル', volume[0]) and re.search(r'\d+\s*行', volume[0])):
+        if len(volume) != 1 or not (is_research(volume[0]) and volume[0][2:].strip().strip('（）()').strip() or
+                                    not volume[0].startswith('なし') and re.search(r'\d+\s*ファイル', volume[0]) and re.search(r'\d+\s*行', volume[0])):
             reason = '見込み量: の行を、行頭・字下げなし・半角コロンで1行だけ書いてください。例: 見込み量: 16ファイル・90行（追加＋削除）／調べもの・読むだけは 見込み量: なし（理由）'
-    if not reason and args.entrypoint == 'codex' and source and source[0].startswith('なし') and not volume[0].startswith('なし'):
+    if not reason and args.entrypoint == 'codex' and source and source[0].startswith('なし') and not is_research(volume[0]):
         counts = [line[len('いま起きている件数:'):].strip() for line in body.splitlines() if line.startswith('いま起きている件数:')]
         count = re.search(r'(\d+)\s*件', counts[0]) if len(counts) == 1 else None
         if not count or (re.search(r'(?<!\d)[0０]\s*件', counts[0]) and '理由' not in counts[0]):
@@ -216,7 +220,7 @@ def run(args, *, header=None):
     if reason:
         print('拒否: ' + reason, file=sys.stderr)
         return 2
-    if not volume[0].startswith('なし'):
+    if not is_research(volume[0]):
         parts = [line[len('共通部品:'):].strip() for line in body.splitlines() if line.startswith('共通部品:')]
         if len(parts) != 1 or not parts[0] or (parts[0] == 'なし' or re.fullmatch(r'なし（.*）', parts[0]) and not re.sub(r'[（）()\s]', '', parts[0][3:-1])):
             print('拒否: 共通部品: を行頭に1行、既存の名前・新規・なし（理由）のいずれかで書いてください。', file=sys.stderr)

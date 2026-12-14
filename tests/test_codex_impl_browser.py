@@ -512,7 +512,7 @@ def test_estimate_stop_policy(launch, tmp_path, research):
         assert captured.read_bytes().endswith(OVERRUN_SUFFIX)
 
 
-@pytest.mark.parametrize('review,size', [(False, '2ファイル・30行'), (False, 'なし（実測）'), (True, '2ファイル・30行')])
+@pytest.mark.parametrize('review,size', [(False, '2ファイル・30行'), (False, 'なし（読むだけ）'), (True, '2ファイル・30行')])
 def test_prompt_header(tmp_path, review, size):
     options = ['--issue', '3406', '--kind', '判断', '--source', 'レビュー巡1' if review else 'なし',
                '--count', '1件（試験）', '--size', size, '--minutes', '10',
@@ -679,3 +679,16 @@ def test_browser_lifecycle(launch, tmp_path, mode):
     assert browser_running(other_port)
     assert not (tmp_path / 'command-41322').exists()
     assert (state / f'{own}.report').read_text() == 'original Codex report'
+
+
+@pytest.mark.parametrize('size', ['なし（実測）・2ファイル・30行', 'なし（実測）・30行', 'なし（実測）・2ファイル'])
+def test_mixed_estimate_rejected(launch, tmp_path, size):
+    run, _, _, _ = launch
+    result, _ = run('', opt_out='1', header=SOURCE.replace('1ファイル・1行', size))
+    assert result.returncode == 2 and '見込み量:' in result.stderr
+    command = [str(ROOT / 'bin/codex-prompt-header'), '--issue', '1', '--kind', '判断',
+               '--source', 'なし', '--count', '1件', '--size', size, '--minutes', '1',
+               '--common', '新規', '--design', '対象外（試験）']
+    result = subprocess.run(command, cwd=tmp_path, text=True, capture_output=True,
+                            env={**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(tmp_path)})
+    assert result.returncode == 2 and not result.stdout and '見込み量:' in result.stderr
