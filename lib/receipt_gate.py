@@ -131,6 +131,10 @@ def run(args):
         if len(volume) != 1 or not (volume[0].startswith('なし') and volume[0][2:].strip().strip('（）()').strip() or
                                     re.search(r'\d+\s*ファイル', volume[0]) and re.search(r'\d+\s*行', volume[0])):
             reason = '見込み量: の行を、行頭・字下げなし・半角コロンで1行だけ書いてください。例: 見込み量: 16ファイル・90行（追加＋削除）／調べもの・読むだけは 見込み量: なし（理由）'
+    if not reason and args.entrypoint == 'codex' and not volume[0].startswith('なし'):
+        parts = [line[len('共通部品:'):].strip() for line in body.splitlines() if line.startswith('共通部品:')]
+        if len(parts) != 1 or not parts[0] or (parts[0].startswith('なし') and not (re.fullmatch(r'なし（.*）', parts[0]) and parts[0][3:-1].strip())):
+            reason = '共通部品: を行頭に1行、既存の名前・新規・なし（理由）のいずれかで書いてください。'
     if not reason and args.entrypoint == 'codex' and source and source[0].startswith('なし') and not volume[0].startswith('なし'):
         counts = [line[len('いま起きている件数:'):].strip() for line in body.splitlines() if line.startswith('いま起きている件数:')]
         count = re.search(r'(\d+)\s*件', counts[0]) if len(counts) == 1 else None
@@ -166,7 +170,7 @@ def run(args):
   except (OSError, UnicodeError, ValueError):
     reason = '依頼文の読取・写しの保存または停止ログの記録に失敗しました（UTF-8必須・NUL不可）。'
   if reason:
-    if reason.startswith(('見込み量', 'いま起きている件数')) or reason == RESTART_REASON:
+    if reason.startswith(('見込み量', 'いま起きている件数', '共通部品')) or reason == RESTART_REASON:
         print('拒否: ' + reason, file=sys.stderr)
         return 2
     if reason.startswith('出所を「レビュー…」'):
