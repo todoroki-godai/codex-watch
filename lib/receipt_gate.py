@@ -21,22 +21,21 @@ def is_overrun(first):
     return bool(re.fullmatch(r'停止:見込み超過(?:[（(].*|[。.])?', normalize_first(first)))
 
 
-def previous_overrun(state_dir, workdir):
-    try:
-        state_paths = list(state_dir.glob('*.state'))
-        if not state_paths:
-            return False
+def implementation_runs(state_dir, workdir):
+    workdir = Path(workdir).resolve()
+    for state_path in state_dir.glob('*.state'):
         from round_gate import read_state_file
 
-        workdir = Path(workdir).resolve()
+        state = read_state_file(state_path, strict=True)
+        if 'review_target' not in state and state.get('workdir') and Path(state['workdir']).resolve() == workdir:
+            yield state_path, state
+
+
+def previous_overrun(state_dir, workdir):
+    try:
         now = time.time()
         latest = None
-        for state_path in state_paths:
-            state = read_state_file(state_path, strict=True)
-            if 'review_target' in state or not state.get('workdir'):
-                continue
-            if Path(state['workdir']).resolve() != workdir:
-                continue
+        for state_path, state in implementation_runs(state_dir, workdir):
             started = int(state['started_at'])
             if now - 86400 <= started <= now:
                 latest = max(latest or (started, state_path), (started, state_path))
@@ -51,8 +50,20 @@ def previous_overrun(state_dir, workdir):
         with stream:
             first = next((line.rstrip('\r\n') for line in stream if line.strip()), '')
         return is_overrun(first)
-    except (OSError, ValueError, KeyError, RuntimeError):
+    except (OSError, UnicodeError, ValueError, KeyError, RuntimeError):
         return False
+
+
+def previous_review(state_dir, workdir):
+    try:
+        for path, _ in implementation_runs(state_dir, workdir):
+            with path.with_suffix('.log').open(encoding='utf-8') as stream:
+                source = next((line for line in stream if line.startswith('直しの出所:')), '')
+            if source[len('直しの出所:'):].strip().startswith('レビュー'):
+                return True
+    except (OSError, UnicodeError, ValueError, RuntimeError):
+        return False
+    return False
 
 
 def design_review_error(body, state_dir):
@@ -144,6 +155,10 @@ def run(args):
         overrun = (len(values) != 1 or not values[0]) and previous_overrun(state_dir, args.workdir)
         if overrun:
             reason = RESTART_REASON
+    if not reason and args.entrypoint == 'codex' and args.workdir and source and source[0].startswith('レビュー'):
+        checks = [line[len('過剰の点検:'):] for line in body.splitlines() if line.startswith('過剰の点検:')]
+        if (len(checks) != 1 or len(re.findall(r'\d+', checks[0])) < 2) and previous_review(state_dir, args.workdir):
+            reason = '過剰の点検: を行頭に数字2つを含めて1行書いてください。例: 過剰の点検: 最初のレビューのあとに足した仕組み 3件／うち出所が無く外した 1件。自己申告で迂回できる＝捕まえるのは書き忘れ。'
     stop_match = OVERRUN_STOP if overrun else (match.group() if match else None)
     if stop_match:
         log_dir = state_dir if overrun else Path.home() / '.codex-watch'
@@ -166,7 +181,7 @@ def run(args):
   except (OSError, UnicodeError, ValueError):
     reason = '依頼文の読取・写しの保存または停止ログの記録に失敗しました（UTF-8必須・NUL不可）。'
   if reason:
-    if reason.startswith(('見込み量', 'いま起きている件数', '共通部品')) or reason == RESTART_REASON:
+    if reason.startswith(('見込み量', 'いま起きている件数', '共通部品', '過剰の点検')) or reason == RESTART_REASON:
         print('拒否: ' + reason, file=sys.stderr)
         return 2
     if reason.startswith('出所を「レビュー…」'):

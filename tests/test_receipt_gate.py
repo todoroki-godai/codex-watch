@@ -10,13 +10,15 @@ HELPER = Path(__file__).resolve().parents[1] / 'lib/receipt_gate.py'
 REVIEW = '直しの出所: レビュー\n受領①累計: 1\n受領②件数: 0\n受領③7段: ㋑\n見込み量: 1ファイル・1行\n共通部品: 新規\n'
 
 
-def run(tmp_path, body, entry='cc', *, design='設計レビュー: 対象外（試験）\n'):
+def run(tmp_path, body, entry='cc', *, design='設計レビュー: 対象外（試験）\n', workdir=None):
     raw = body.encode() if isinstance(body, str) else body
     if entry == 'codex' and '見込み量:'.encode() in raw and '共通部品:'.encode() not in raw:
         raw += '\n共通部品: 新規\n'.encode()
     if entry == 'codex':
         raw = design.encode() + raw
     args = [sys.executable, str(HELPER), '--entrypoint', entry]
+    if workdir is not None:
+        args += ['--workdir', str(workdir)]
     if entry == 'cc':
         args += ['--stdin']
     else:
@@ -113,3 +115,43 @@ def test_design_review_run(tmp_path, kind, first, problem):
     result = run(tmp_path, REVIEW, 'codex', design='設計レビュー: review run\n')
     assert result.returncode == (2 if problem else 0)
     assert problem.encode() in result.stderr
+
+
+@pytest.mark.parametrize('case,expected', [
+    ('missing', 2), ('valid', 0), ('one-number', 2), ('none', 0),
+    ('other-workdir', 0), ('review-run', 0), ('broken', 0), ('request-none', 0),
+    ('cc', 0), ('old', 2), ('first-source', 0), ('indent', 2), ('duplicate', 2),
+    ('split-numbers', 2), ('no-log', 0), ('invalid-utf8', 0), ('bad-state', 0), ('alias', 2),
+])
+def test_overdesign_check(tmp_path, case, expected):
+    work = tmp_path / 'work'
+    work.mkdir()
+    recorded_work = tmp_path if case == 'other-workdir' else work
+    if case == 'alias':
+        recorded_work = tmp_path / 'alias'
+        recorded_work.symlink_to(work, target_is_directory=True)
+    state = f'workdir={recorded_work}\nstarted_at=1\n'
+    if case == 'review-run':
+        state += 'review_target=anything\n'
+    (tmp_path / 'old.state').write_text(state)
+    if case == 'bad-state':
+        (tmp_path / 'old.state').write_bytes(b'\xff')
+    source = 'なし' if case in ('none', 'first-source') else 'レビュー巡1'
+    log = tmp_path / 'old.log'
+    if case == 'broken':
+        log.mkdir()
+    elif case == 'invalid-utf8':
+        log.write_bytes(b'\xff')
+    elif case != 'no-log':
+        log.write_text(f'直しの出所: {source}\n' + ('直しの出所: レビュー\n' if case == 'first-source' else ''))
+    body = REVIEW
+    if case == 'request-none':
+        body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n'
+    tail = {'valid': '過剰の点検: 3件／1件\n', 'one-number': '過剰の点検: 3件\n',
+            'indent': ' 過剰の点検: 3件／1件\n', 'duplicate': '過剰の点検: 3件／1件\n' * 2,
+            'split-numbers': '過剰の点検: 3件\n1件\n'}.get(case, '')
+    result = run(tmp_path, body + tail, 'cc' if case == 'cc' else 'codex', workdir=work)
+    assert result.returncode == expected
+    if expected == 2:
+        assert len(result.stderr.decode().splitlines()) == 1
+        assert '自己申告で迂回できる' in result.stderr.decode()
