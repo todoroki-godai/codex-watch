@@ -538,7 +538,7 @@ if os.environ.get('FAIL'):
 if os.environ.get('EMPTY'): sys.exit(0)
 print('fake-password')
 ''')
-    env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ['PATH'], CALL=str(tmp_path/'call'))
+    env = {'PATH': str(tmp_path) + os.pathsep + os.environ['PATH'], 'CALL': str(tmp_path/'call')}
     registry = '669126230735.dkr.ecr.ap-northeast-1.amazonaws.com'
     def run(op, value='', **extra):
         return subprocess.run([str(helper), op], input=value, text=True, capture_output=True, env=env | extra)
@@ -580,7 +580,7 @@ def test_docker_environment(launch, tmp_path, case):
     if case == 'host-tcp': extra['DOCKER_HOST'] = 'tcp://fictional:2375'
     if case == 'host-ssh': extra['DOCKER_HOST'] = 'ssh://fictional'
     if case == 'failure': extra['TEST_DOCKER_FAIL'] = '1'
-    parent_env = dict(os.environ, **extra)
+    parent_env = {'PATH': os.environ['PATH'], **extra}
     parent = subprocess.run([str(tmp_path/'bin/docker'), 'context', 'inspect'],
                             env=parent_env, capture_output=True, text=True)
     child, _, _ = launch(extra=extra)
