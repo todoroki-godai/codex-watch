@@ -339,7 +339,9 @@ def test_helper_failure_guidance(check, program):
     ('共通部品: \u3000\n', False), (' 共通部品: 新規\n', False),
     ('共通部品: 新規\n共通部品: 新規\n', False), ('共通部品: なし（　）\n', False),
     ('共通部品: receipt_gate\n', True), ('共通部品: 新規\n', True),
-    ('共通部品: なし（該当なし）\n', True)])
+    ('共通部品: なし（該当なし）\n', True), ('共通部品: なし判定\n', True),
+    ('共通部品: なし（（））\n', False), ('共通部品: なし（ ）\n', False),
+    ('共通部品: なし（()）\n', False), ('共通部品: なし（　（ ）　）\n', False)])
 def test_common_part_field(check, field, ok):
     body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n' + field
     result = check(body)
@@ -355,7 +357,7 @@ def test_common_part_research_exempt(check):
 
 @pytest.mark.parametrize('field,old,new', [
     ('', "not volume[0].startswith('なし'):\n        parts =", "(print('MUTANT', file=sys.stderr) and False):\n        parts ="),
-    ('共通部品: なし\n', "parts[0].startswith('なし')", "(print('MUTANT', file=sys.stderr) or False)"),
+    ('共通部品: なし\n', "parts[0] == 'なし'", "(print('MUTANT', file=sys.stderr) or False)"),
     ('調査', "not volume[0].startswith('なし'):\n        parts =", "(print('MUTANT', file=sys.stderr) or True):\n        parts ="),
     ('共通部品: 新規\n共通部品: 新規\n', 'len(parts) != 1', "(print('MUTANT', file=sys.stderr) or len(parts) < 1)"),
     ('共通部品: \u3000\n', 'not parts[0]', "(print('MUTANT', file=sys.stderr) or False)"),
@@ -367,3 +369,42 @@ def test_common_part_mutations(check, field, old, new):
     assert check(body).returncode == expected
     mutant = check(body, mutation=(old, new))
     assert 'MUTANT' in mutant.stderr and mutant.returncode == (2 if research else 71)
+
+
+@pytest.mark.parametrize('missing', ['いま起きている件数', '設計レビュー'])
+def test_common_part_after_required_fields(check, missing):
+    body = '直しの出所: なし\n見込み量: 1ファイル・1行\n'
+    body += '' if missing == 'いま起きている件数' else 'いま起きている件数: 1件\n'
+    body += '' if missing == '設計レビュー' else '設計レビュー: 対象外（試験）\n'
+    result = check(body)
+    assert result.returncode == 2 and result.stderr.startswith('拒否: ' + missing + ':')
+
+
+@pytest.mark.parametrize('missing', ['いま起きている件数', '設計レビュー'])
+def test_common_part_order_mutation(check, missing):
+    source = (ROOT / 'lib/receipt_gate.py').read_text()
+    start = source.index("    if not volume[0].startswith('なし'):\n        parts =")
+    end = source.index("  print(f'receipt-gate", start)
+    block = source[start:end].replace('    ', '  ', 1)
+    block = block.replace("        parts =", "        print('MUTANT', file=sys.stderr)\n        parts =", 1)
+    source = source[:start] + source[end:]
+    anchor = "    if not reason and args.entrypoint == 'codex' and source and source[0].startswith('なし')"
+    source = source.replace(anchor, block.replace("  if not volume", "    if not reason and args.entrypoint == 'codex' and not volume", 1) + anchor)
+    body = '直しの出所: なし\n見込み量: 1ファイル・1行\n'
+    body += '' if missing == 'いま起きている件数' else 'いま起きている件数: 1件\n'
+    body += '' if missing == '設計レビュー' else '設計レビュー: 対象外（試験）\n'
+    result = check(body, helper_program=source)
+    assert 'MUTANT' in result.stderr and '共通部品:' in result.stderr
+
+
+@pytest.mark.parametrize('field,old,new', [
+    ('なし（（））', "re.sub(r'[（）()\\s]', '', parts[0][3:-1])", "parts[0][3:-1].strip()"),
+    ('なし判定', "parts[0] == 'なし' or re.fullmatch(r'なし（.*）', parts[0]) and not re.sub(r'[（）()\\s]', '', parts[0][3:-1])", "parts[0].startswith('なし')"),
+    ('なし（()）', "re.sub(r'[（）()\\s]', '', parts[0][3:-1])", "re.sub(r'[（）\\s]', '', parts[0][3:-1])"),
+    ('なし（　（ ）　）', "re.sub(r'[（）()\\s]', '', parts[0][3:-1])", "re.sub(r'[（）()]', '', parts[0][3:-1])"),
+])
+def test_common_part_regression_mutations(check, field, old, new):
+    body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: ' + field
+    mutant = check(body, mutation=(old, f"(print('MUTANT', file=sys.stderr) or {new})"))
+    assert 'MUTANT' in mutant.stderr
+    assert mutant.returncode == (2 if field == 'なし判定' else 71)
