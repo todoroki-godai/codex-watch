@@ -409,7 +409,7 @@ run_codex() {
       printf 'Chromium の終了に失敗: %s\n' "${reason%%$'\n'*}"
     fi
   fi
-  return "$status"
+  exit "$status"  # Run the EXIT trap in the background wrapper.
 }
 
 # 実効値（実際に起動された model / effort）はここでは解決しない・待たない。

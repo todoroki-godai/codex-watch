@@ -167,7 +167,7 @@ r={'argv':[arg if clean(arg) and 'fake_ambient' not in arg else '<redacted>' for
    'argv_clean':all(clean(arg) for arg in sys.argv[1:]),
    'aws_env_clean':all(clean(value) for value in [*os.environ.values(), *shell.values()]),
    'ambient_absent':all(k not in shell for k in ('EDINET_API_KEY', 'other_secret', 'Mixed_Token')),
-   'file_mode':path.stat().st_mode & 0o777 if path.is_file() else None,
+   'file_mode':path.stat().st_mode & 0o7777 if path.is_file() else None,
    'credential_path':str(path),
    'shell_profile':shell.get('AWS_PROFILE'),
    'shell_keys_absent':all(k not in shell for k in names), 'shell_prod_absent':not any(v.startswith('prod_DUMMY_') for v in shell.values()), 'keys_match':identity(values)==identity(expected),
@@ -361,13 +361,16 @@ def test_positive_permissions_environment(launch):
     overrides = [a for a in argv if a.startswith('shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=')]
     assert overrides
     assert tomllib.loads(overrides[0])['shell_environment_policy']['set']['AWS_SHARED_CREDENTIALS_FILE'] == credentials
+    deadline = time.monotonic() + 5
+    while Path(credentials).exists() and time.monotonic() < deadline:
+        time.sleep(.02)
+    assert not Path(credentials).exists()
     from configparser import ConfigParser
     config = ConfigParser(interpolation=None)
     config.read(env['AWS_CONFIG_FILE'])
     assert set(config.sections()) == {'profile codex-dev', 'profile aws-updater-index-stg',
                                       'profile aws-updater-bc-dev'}
     assert all(config[section]['region'] == 'ap-northeast-1' for section in config.sections())
-    assert 'credential_process' not in config['profile codex-dev']
     assert all('credential_process' not in config[section] for section in config.sections())
     assert env['AWS_REGION'] == 'ap-northeast-1'
     assert env['AWS_EC2_METADATA_DISABLED'] == 'true'
