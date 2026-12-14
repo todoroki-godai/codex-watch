@@ -26,16 +26,20 @@ def implementation_runs(state_dir, workdir):
     for state_path in state_dir.glob('*.state'):
         from round_gate import read_state_file
 
-        state = read_state_file(state_path, strict=True)
+        try:
+            state = read_state_file(state_path, strict=True)
+        except (OSError, UnicodeError, ValueError, RuntimeError):
+            continue
         if 'review_target' not in state and state.get('workdir') and Path(state['workdir']).resolve() == workdir:
             yield state_path, state
 
 
 def previous_overrun(state_dir, workdir):
     try:
+        runs = list(implementation_runs(state_dir, workdir))
         now = time.time()
         latest = None
-        for state_path, state in implementation_runs(state_dir, workdir):
+        for state_path, state in runs:
             started = int(state['started_at'])
             if now - 86400 <= started <= now:
                 latest = max(latest or (started, state_path), (started, state_path))
@@ -57,8 +61,11 @@ def previous_overrun(state_dir, workdir):
 def previous_review(state_dir, workdir):
     try:
         for path, _ in implementation_runs(state_dir, workdir):
-            with path.with_suffix('.log').open(encoding='utf-8') as stream:
-                source = next((line for line in stream if line.startswith('直しの出所:')), '')
+            try:
+                with path.with_suffix('.log').open(encoding='utf-8') as stream:
+                    source = next((line for line in stream if line.startswith('直しの出所:')), '')
+            except (OSError, UnicodeError, ValueError, RuntimeError):
+                continue
             if source[len('直しの出所:'):].strip().startswith('レビュー'):
                 return True
     except (OSError, UnicodeError, ValueError, RuntimeError):

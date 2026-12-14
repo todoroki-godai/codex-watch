@@ -155,3 +155,32 @@ def test_overdesign_check(tmp_path, case, expected):
     if expected == 2:
         assert len(result.stderr.decode().splitlines()) == 1
         assert '自己申告で迂回できる' in result.stderr.decode()
+
+
+@pytest.mark.parametrize('bad', ['log', 'state'])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_review_skips_unreadable_records(tmp_path, monkeypatch, bad, reverse):
+    monkeypatch.syspath_prepend(str(HELPER.parent))
+    import receipt_gate
+    work = tmp_path / 'work'
+    work.mkdir()
+    for name in ('a', 'b'):
+        (tmp_path / f'{name}.state').write_text(f'workdir={work}\nstarted_at=1\n')
+    (tmp_path / 'b.log').write_text('直しの出所: レビュー\n')
+    if bad == 'state':
+        (tmp_path / 'a.state').write_bytes(b'\xff')
+    original = Path.glob
+    monkeypatch.setattr(Path, 'glob', lambda self, pattern: iter(sorted(original(self, pattern), reverse=reverse)))
+    assert receipt_gate.previous_review(tmp_path, work)
+
+
+def test_overrun_clock_after_enumeration(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(HELPER.parent))
+    import receipt_gate
+    (tmp_path / 'a.state').write_text(f'workdir={tmp_path}\nstarted_at=2\n')
+    (tmp_path / 'a.report').write_text('停止: 見込み超過\n')
+    clock = iter([1, 2])
+    original = Path.glob
+    monkeypatch.setattr(Path, 'glob', lambda self, pattern: (next(clock) and p for p in original(self, pattern)))
+    monkeypatch.setattr(receipt_gate.time, 'time', lambda: next(clock))
+    assert receipt_gate.previous_overrun(tmp_path, tmp_path)
