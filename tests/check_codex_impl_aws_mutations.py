@@ -15,7 +15,13 @@ assert not subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT), 
 BASE = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT).decode().strip()
 OUT.mkdir(parents=True, exist_ok=True)
 cases = [
-    ('env-narrow-default-excludes', 'bin/codex-impl', 'ignore_default_excludes=false', 'ignore_default_excludes=true', 'positive_permissions'),
+    # Bash DEBUG reports the array assignment as one command. Append the changed
+    # option separately so its execution also appears in the line trace.
+    ('env-narrow-default-excludes', 'bin/codex-impl',
+     '  -c \'shell_environment_policy.ignore_default_excludes=false\'\n'
+     '  -c "shell_environment_policy.set.AWS_PROFILE=\\"$AWS_LAUNCH_PROFILE\\"")',
+     '  -c "shell_environment_policy.set.AWS_PROFILE=\\"$AWS_LAUNCH_PROFILE\\"")\n'
+     'SANDBOX_ARGS+=(-c \'shell_environment_policy.ignore_default_excludes=true\')', 'positive_permissions'),
     ('env-narrow-path-override', 'bin/codex-impl', '  SANDBOX_ARGS+=(-c "$(python3 -c \'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=', '  : # SANDBOX_ARGS+=(-c "$(python3 -c \'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=', 'positive_permissions'),
     ('env-narrow-file-mode', 'lib/codex_impl_aws.py', 'os.fchmod(stream.fileno(), 0o600)', 'os.fchmod(stream.fileno(), 0o644)', 'positive_permissions'),
     ('env-narrow-common-dir', 'bin/codex-impl', '"$CODEX_AWS_ACCOUNT" "${GIT_DIR_ABS:-$WORKDIR}"', '"$CODEX_AWS_ACCOUNT" "$GIT_COMMON_ABS"', 'positive_permissions'),
