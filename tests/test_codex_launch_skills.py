@@ -246,6 +246,9 @@ def test_off_adds_no_skill_args(launch, kind):
     root, _, _, run, child = launch
     args = child(run(kind, "new-version", CODEX_SKILLS_FILTER="off"))["argv"]
     if kind == "impl":
+        index = next(i for i, arg in enumerate(args) if arg.startswith('shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE='))
+        assert args[index - 1] == '-c'
+        args = args[:index - 1] + args[index + 1:]
         index = next(i for i, arg in enumerate(args) if arg.startswith('shell_environment_policy.set.PATH='))
         assert tomllib.loads(args[index])['shell_environment_policy']['set']['PATH'] == (
             f'{root}/wrapper/lib/docker-credential:{root}/fake-bin:{os.environ["PATH"]}'
@@ -258,7 +261,7 @@ def test_off_adds_no_skill_args(launch, kind):
         "-c", 'permissions.codex-impl-dev.extends=":workspace"',
         "-c", 'permissions.codex-impl-dev.network.enabled=true',
         "-c", 'shell_environment_policy.inherit="all"',
-        "-c", 'shell_environment_policy.ignore_default_excludes=true',
+        "-c", 'shell_environment_policy.ignore_default_excludes=false',
         "-c", 'shell_environment_policy.set.AWS_PROFILE="codex-dev"',
         "-c", 'permissions.codex-impl-dev.filesystem={"~/.aws"="deny"}',
         "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"',

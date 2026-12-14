@@ -15,6 +15,15 @@ assert not subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT), 
 BASE = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT).decode().strip()
 OUT.mkdir(parents=True, exist_ok=True)
 cases = [
+    ('env-narrow-default-excludes', 'bin/codex-impl', 'ignore_default_excludes=false', 'ignore_default_excludes=true', 'positive_permissions'),
+    ('env-narrow-path-override', 'bin/codex-impl', '  SANDBOX_ARGS+=(-c "$(python3 -c \'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=', '  : # SANDBOX_ARGS+=(-c "$(python3 -c \'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=', 'positive_permissions'),
+    ('env-narrow-file-mode', 'lib/codex_impl_aws.py', 'os.fchmod(stream.fileno(), 0o600)', 'os.fchmod(stream.fileno(), 0o644)', 'positive_permissions'),
+    ('env-narrow-common-dir', 'bin/codex-impl', '"$CODEX_AWS_ACCOUNT" "${GIT_DIR_ABS:-$WORKDIR}"', '"$CODEX_AWS_ACCOUNT" "$GIT_COMMON_ABS"', 'positive_permissions'),
+    ('env-narrow-env-alias', 'lib/codex_impl_aws.py', "            updates['AWS_SHARED_CREDENTIALS_FILE']", "            updates['RUN_AUTH'] = credentials['AWS_SESSION_TOKEN']\n            updates['AWS_SHARED_CREDENTIALS_FILE']", 'positive_permissions'),
+    ('env-narrow-argv-value', 'bin/codex-impl', '  export -n AWS_SHARED_CREDENTIALS_FILE',
+     '  SANDBOX_ARGS+=(-c "shell_environment_policy.set.RUN_AUTH=\\"$(sed -n \'2s/^[^=]*= //p\' "$AWS_SHARED_CREDENTIALS_FILE")\\"")\n'
+     '  export -n AWS_SHARED_CREDENTIALS_FILE', 'positive_permissions'),
+    ('env-narrow-profile-swap', 'lib/codex_impl_aws.py', "profiles = ('codex-dev',", "profiles = ('default',", 'positive_permissions'),
     ('remove-config-check', 'lib/codex_impl_aws.py', '        check_codex_config(sys.argv[2])', '        pass', 'config_rejected_before_launch or existing_set_cannot_reinject_prod'),
     ('weaken-aws-prefix', 'lib/codex_impl_aws.py', "key.startswith('AWS_')", "key.startswith('AWS_ACCESS_')", 'config_rejected_before_launch'),
     ('enumerate-known-aws-keys', 'lib/codex_impl_aws.py', "key.startswith('AWS_')", "key in ('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_ENDPOINT_URL')", 'config_rejected_before_launch'),
@@ -23,16 +32,12 @@ cases = [
     ('wrong-account', 'lib/codex_impl_aws.py', "== '669126230735'", "!= '669126230735'", 'failure_has_no_credentials and wrong'),
     ('remove-deny', 'bin/codex-impl', 'aws = \'"~/.aws"="deny"\'', 'aws = \'"~/.aws"="read"\'', 'positive_permissions'),
     ('remove-gitdir', 'bin/codex-impl', 'sys.argv[1:] if p', 'sys.argv[1:2] if p', 'positive_permissions'),
-    ('leak-stdout', 'bin/codex-impl', 'unset AWS_ENV_UPDATES', 'echo "$AWS_ENV_UPDATES"\nunset AWS_ENV_UPDATES', 'positive_permissions'),
     ('restore-sandbox', 'bin/codex-impl', 'exec -C "$WORKDIR" ${SANDBOX_ARGS[@]+',
      'exec -s workspace-write -C "$WORKDIR" ${SANDBOX_ARGS[@]+', 'positive_permissions'),
     # Additional bypass classes: ambient authority, time validity, code/data confusion.
     ('retain-parent-credentials', 'lib/codex_impl_aws.py', "if name.startswith(('AWS_', 'CODEX_AWS_DOCS_')) and", "if False and name.startswith(('AWS_', 'CODEX_AWS_DOCS_')) and", 'failure_has_no_credentials and wrong'),
     ('accept-expired', 'lib/codex_impl_aws.py', 'expiration <= dt.datetime.now(dt.timezone.utc)', 'False', 'failure_has_no_credentials and expired'),
     ('shell-expansion', 'lib/codex_impl_aws.py', 'shlex.quote(value)', 'value', 'export_is_data_not_shell'),
-    ('leak-log', 'bin/codex-impl', 'CODEX_PID=$!', 'CODEX_PID=$!\nwhile [[ ! -f \"$TEST_DONE\" ]]; do sleep 0.01; done\nprintf "%s" "$AWS_SECRET_ACCESS_KEY" >> "$LOG_FILE"', 'positive_permissions'),
-    ('leak-state', 'bin/codex-impl', '  echo "aws=$CODEX_IMPL_AWS_STATE"', '  echo "leaked=$AWS_SECRET_ACCESS_KEY"\n  echo "aws=$CODEX_IMPL_AWS_STATE"', 'positive_permissions'),
-    ('leak-stderr', 'bin/codex-impl', 'unset AWS_ENV_UPDATES', 'echo "$AWS_ENV_UPDATES" >&2\nunset AWS_ENV_UPDATES', 'positive_permissions'),
     ('positive-equivalent', 'lib/codex_impl_aws.py', "== '669126230735'", "in ('669126230735',)", 'positive_permissions'),
     ('dev-remove-arn', 'lib/codex_impl_aws.py', "identity['Arn'].startswith('arn:aws:sts::669126230735:assumed-role/codex-readonly-dev/')", 'True', 'failure_has_no_credentials and admin'),
     ('dev-prefix-collision', 'lib/codex_impl_aws.py', "assumed-role/codex-readonly-dev/'", "assumed-role/codex-readonly-dev'", 'failure_has_no_credentials and prefix'),
@@ -47,16 +52,14 @@ cases = [
     ('docs-prefix-collision', 'lib/codex_impl_aws.py', "assumed-role/codex-readonly/'", "assumed-role/codex-readonly'", 'docs_failure_never_falls_back and prefix'),
     ('docs-partition-confusion', 'lib/codex_impl_aws.py', "identity['Arn'].startswith('arn:aws:sts::670352692792:assumed-role/codex-readonly/')", "'assumed-role/codex-readonly/' in identity['Arn']", 'docs_failure_never_falls_back and (partition or arn-account)'),
 
-    ('docs-also-get-dev', 'lib/codex_impl_aws.py', '    updates = prepare_stg()', '    prepare(config)\n    updates = prepare_stg()', 'docs_verified_credentials_and_aliases and ok'),
-    ('docs-fallback-dev', 'lib/codex_impl_aws.py', '    if updates[\'CODEX_IMPL_AWS_STATE\']', "    if 'AWS_ACCESS_KEY_ID' not in updates: updates.update(prepare(config))\n    if updates['CODEX_IMPL_AWS_STATE']", 'docs_failure_never_falls_back and assume-fail'),
+    ('docs-also-get-dev', 'lib/codex_impl_aws.py', '    updates = prepare_stg()', '    prepare(config, sys.argv[2])\n    updates = prepare_stg()', 'docs_verified_credentials_and_aliases and ok'),
+    ('docs-fallback-dev', 'lib/codex_impl_aws.py', '    if updates[\'CODEX_IMPL_AWS_STATE\']', "    if updates['AWS_SHARED_CREDENTIALS_FILE'] == '/dev/null': updates.update(prepare(config, sys.argv[2]))\n    if updates['CODEX_IMPL_AWS_STATE']", 'docs_failure_never_falls_back and assume-fail'),
     ('docs-invalid-declaration', 'bin/_codex_common.sh', "if account != 'docs-ro':", 'if False:', 'invalid_declaration_rejected and dev'),
-    ('docs-select-dev', 'lib/codex_impl_aws.py', "    docs = sys.argv[1:] == ['docs-ro']", '    docs = False', 'docs_verified_credentials_and_aliases and ok'),
-    ('docs-standard-dev-credentials', 'lib/codex_impl_aws.py', "    if updates['CODEX_IMPL_AWS_STATE']", "    if docs: updates.update(AWS_ACCESS_KEY_ID='DEVFAKEKEY', AWS_SECRET_ACCESS_KEY='devsecret', AWS_SESSION_TOKEN='devtok')\n    if updates['CODEX_IMPL_AWS_STATE']", 'docs_launch_real_export'),
+    ('docs-select-dev', 'lib/codex_impl_aws.py', "    docs = sys.argv[1] == 'docs-ro'", '    docs = False', 'docs_verified_credentials_and_aliases and ok'),
+    ('docs-standard-dev-credentials', 'lib/codex_impl_aws.py', "    if updates['CODEX_IMPL_AWS_STATE']", "    if docs: updates.update(AWS_ACCESS_KEY_ID='DEVFAKEKEY', AWS_SECRET_ACCESS_KEY='devsecret', AWS_SESSION_TOKEN='devtok')\n    if updates['CODEX_IMPL_AWS_STATE']", 'real_export_credentials and docs-ro'),
     # Additional bypass classes: declaration filesystem type and byte decoding.
     ('docs-unreadable-declaration', 'bin/_codex_common.sh', 'except (OSError, UnicodeError):\n    sys.exit(1)\nif account', "except (OSError, UnicodeError):\n    account = 'docs-ro'\nif account", 'invalid_declaration_rejected and (directory or dangling)'),
     ('docs-invalid-encoding', 'bin/_codex_common.sh', 'read_text().strip()\nexcept (OSError, UnicodeError):\n    sys.exit(1)\nif account', "read_text(errors='ignore').strip()\nexcept (OSError, UnicodeError):\n    sys.exit(1)\nif account", 'invalid_declaration_rejected'),
-    ('docs-template-dev-key', 'templates/codex-docs-ro.aws-config', '$AWS_ACCESS_KEY_ID', '${DEV_KEY:-DEVFAKEKEY}', 'real_export_credentials and flag and True'),
-    ('positive-docs-json-space', 'templates/codex-docs-ro.aws-config', '{"Version":1,', '{"Version": 1, ', 'real_export_credentials and flag and True'),
 
     ('stg-accept-prod', 'bin/codex-impl', '= aws-updater-index-stg ]; then', '= aws-updater-index-prod ]; then', 'stg_rejects_other_profiles and prod'),
     ('stg-accept-other', 'bin/codex-impl', '= aws-updater-index-stg ]; then', '= other ]; then', 'stg_rejects_other_profiles and [other]'),
@@ -104,7 +107,7 @@ for name, filename, old, new, select in cases:
     for sub in ('bin', 'lib', 'templates'):
         shutil.copytree(ROOT / sub, folder / sub, ignore=shutil.ignore_patterns('__pycache__'))
     original = (folder / filename).read_text()
-    assert original.count(old) == (2 if name == 'accept-expired' else 6 if name == 'docs-template-dev-key' else 3 if filename == 'templates/codex-docs-ro.aws-config' else 1), (name, old)
+    assert original.count(old) == (2 if name == 'accept-expired' else 1), (name, old)
     mutated = original.replace(old, new)
     if name in ('docs-export-head-profile', 'dev-export-head-profile'):
         mutated = mutated.replace("data = data['Credentials']", "data = data.get('Credentials', data)")
@@ -115,18 +118,6 @@ for name, filename, old, new, select in cases:
     (folder / filename).write_text(mutated)
     trace_dir = folder / 'trace'
     trace_dir.mkdir()
-    if filename.startswith('templates/'):
-        # Absolute /bin/sh bypasses PATH wrappers. A line marker inside each
-        # actually executed credential_process observes that exact shell line.
-        import configparser, shlex
-        cfg = configparser.ConfigParser(interpolation=None)
-        cfg.read(folder / filename)
-        for section in cfg.sections():
-            command = shlex.split(cfg[section]['credential_process'])
-            line = next(i+1 for i,l in enumerate(mutated.splitlines()) if cfg[section]['credential_process'] in l)
-            command[2] = 'printf "%s\\n" ' + str(line) + ' >> "$CODEX_MUTATION_TRACE/template-lines"; ' + command[2]
-            cfg[section]['credential_process'] = shlex.join(command)
-        with (folder / filename).open('w') as stream: cfg.write(stream)
     wrapper_dir = folder / 'trace-bin'
     wrapper_dir.mkdir()
     # Trace code lines without recording locals, environment values, or AWS output.
@@ -155,14 +146,9 @@ for name, filename, old, new, select in cases:
             if filename.startswith('bin/') and source in mutated:
                 start = mutated[:mutated.index(source)].count('\n')
                 reached.update(start + line for line in trace['lines'])
-            elif filename.startswith('templates/') and source in mutated:
-                # credential_process is a one-line Python program, executed by the test.
-                reached.update(i+1 for i,line in enumerate(mutated.splitlines()) if source in line)
     if filename.startswith('bin/') and (trace_dir / 'bash-lines').exists():
         # Instrumentation inserted exactly one line after set -euo pipefail.
         reached.update(int(line)-1 for line in (trace_dir / 'bash-lines').read_text().splitlines())
-    if (trace_dir / 'template-lines').exists():
-        reached.update(int(line) for line in (trace_dir / 'template-lines').read_text().splitlines())
     hit = sorted(changed & reached)
     ok = ok and bool(hit)
     record = dict(name=name, baseline=BASE, diff_sha256=hashlib.sha256(diff.encode()).hexdigest(),

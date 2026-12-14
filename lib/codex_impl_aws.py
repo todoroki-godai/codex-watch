@@ -46,7 +46,24 @@ def check_codex_config(workdir):
             sys.exit('拒否: Codex 設定を読み取り・解析できず判定不能です')
 
 
-def prepare(config, docs=False):
+def write_credentials(directory, credentials, docs):
+    profiles = ('codex-dev', 'aws-updater-bc-dev',
+                'codex-docs-ro' if docs else 'aws-updater-index-stg')
+    entries = ''.join(f'{name.lower()} = {value}\n' for name, value in credentials.items())
+    with tempfile.NamedTemporaryFile(mode='w', encoding='ascii', dir=directory,
+                                     prefix='.codex-aws-', delete=False) as stream:
+        try:
+            os.fchmod(stream.fileno(), 0o600)
+            for profile in profiles:
+                stream.write(f'[{profile}]\n{entries}\n')
+            stream.flush()
+        except OSError:
+            Path(stream.name).unlink(missing_ok=True)
+            raise
+        return stream.name
+
+
+def prepare(config, directory, docs=False):
     updates = {
         'AWS_CONFIG_FILE': config, 'AWS_SHARED_CREDENTIALS_FILE': '/dev/null',
         'AWS_REGION': 'ap-northeast-1', 'AWS_DEFAULT_REGION': 'ap-northeast-1',
@@ -99,7 +116,7 @@ def prepare(config, docs=False):
             # STS may take time; do not publish credentials that expired during it.
             if expiration <= dt.datetime.now(dt.timezone.utc):
                 raise ValueError('invalid expiration')
-            updates.update(credentials)
+            updates['AWS_SHARED_CREDENTIALS_FILE'] = write_credentials(directory, credentials, docs)
             state = 'CODEX_IMPL_AWS'
             updates[state + '_STATE'] = 'docs-ro-670352692792' if docs else 'dev-669126230735'
             updates[state + '_EXPIRATION'] = expiration.isoformat()
@@ -165,14 +182,14 @@ if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--check-config':
         check_codex_config(sys.argv[2])
         sys.exit(0)
-    docs = sys.argv[1:] == ['docs-ro']
+    docs = sys.argv[1] == 'docs-ro'
     config = str(Path(__file__).resolve().parents[1] /
                  ('templates/codex-docs-ro.aws-config' if docs else 'templates/codex-dev.aws-config'))
     inherited_names = list(os.environ)
     for name in inherited_names:
         if name.startswith('CODEX_AWS_DOCS_'):
             del os.environ[name]
-    updates = prepare_stg() if sys.argv[1:] == ['--stg'] else prepare(config, docs=docs)
+    updates = prepare_stg() if sys.argv[1:] == ['--stg'] else prepare(config, sys.argv[2], docs=docs)
     if updates['CODEX_IMPL_AWS_STATE'] == 'dev-669126230735':
         docker_updates = prepare_docker()
         if 'DOCKER_HOST' in docker_updates:

@@ -22,14 +22,10 @@ def main():
     base = git('rev-parse', 'HEAD')
     OUT.mkdir(parents=True, exist_ok=True)
     common = 'bin/_codex_common.sh'
-    config = 'templates/codex-dev.aws-config'
     old = '  if ! CODEX_AWS_ACCOUNT="$(python3 - "$declaration"'
     # The marker executes only when the old guard takes its unsafe early return.
     guard = ('  [[ -e "$declaration" || -L "$declaration" ]] || { '
              'printf "legacy-return\\n" >> "$CODEX_MUTATION_TRACE/hit"; return 0; }\n')
-    process = next(line for line in git('show', '7c18da15:templates/codex-dev.aws-config').splitlines()
-                   if line.startswith('credential_process'))
-    process = process.replace("-c '", "-c 'printf \"template-process\\n\" >> \"$CODEX_MUTATION_TRACE/hit\"; ", 1)
     suffix = '\nexcept (OSError, UnicodeError):\n    sys.exit(1)\nif account'
     cases = [
         ('old-guard-permissions', common, old, guard + old, 'unsearchable_declaration_parent_rejected', 'legacy-return'),
@@ -38,9 +34,6 @@ def main():
         ('normalize-nul', common, '    account = pathlib.Path(sys.argv[1]).read_text().strip()' + suffix,
          "    account = pathlib.Path(sys.argv[1]).read_text().replace('\\x00', '').strip(); pathlib.Path(os.environ['CODEX_MUTATION_TRACE'], 'hit').write_text('nul-normalization')" + suffix,
          'nul_declaration_rejected', 'nul-normalization'),
-        ('restore-dev-process', config, '[profile codex-dev]\nregion = ap-northeast-1\n',
-         '[profile codex-dev]\nregion = ap-northeast-1\n' + process + '\n',
-         'dev_template_matches_baseline or (real_export_credentials and flag and False)', 'template-process'),
     ]
     results = []
     for name, filename, old, new, select, marker in cases:

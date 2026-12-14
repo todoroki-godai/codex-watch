@@ -29,6 +29,7 @@ def launch(tmp_path):
     prompt.write_text('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\noffline test')
     common = str(tmp_path / 'shared "repo" \\ dir/.git')
     gitdir = common + '/worktrees/test'
+    Path(gitdir).mkdir(parents=True)
     executable(fake / 'git', '''import os,sys
 if '--absolute-git-dir' in sys.argv: print(os.environ['TEST_GITDIR'])
 elif '--git-common-dir' in sys.argv: print(os.environ['TEST_COMMON'])
@@ -153,29 +154,49 @@ shell={k:v for k,v in shell.items() if not matches(k,policy.get('exclude',[]))}
 shell.update(policy['set'])
 if policy.get('include_only'): shell={k:v for k,v in shell.items() if matches(k,policy['include_only'])}
 # Booleans only: capture never writes credentials, even in a failing test.
-r={'argv':sys.argv[1:], 'shell_keys_match':all(shell.get(k)==v for k,v in zip(names,expected)), 'shell_keys_absent':all(k not in shell for k in names), 'shell_prod_absent':not any(v.startswith('prod_DUMMY_') for v in shell.values()), 'keys_match':all(os.environ.get(k)==v for k,v in zip(names,expected)),
+path = Path(shell.get('AWS_SHARED_CREDENTIALS_FILE', '/dev/null'))
+from configparser import ConfigParser
+import hashlib
+credentials = ConfigParser(interpolation=None)
+credentials.read(path)
+values = [credentials.get('codex-dev', k.lower(), fallback=None) for k in names]
+def identity(values): return len(values), hashlib.sha256(json.dumps(values).encode()).digest()
+aws_secrets = expected + doc_values + ['parent_key', 'parent_secret', 'parent_token']
+def clean(value): return not any(secret in value for secret in aws_secrets)
+r={'argv':[arg if clean(arg) and 'fake_ambient' not in arg else '<redacted>' for arg in sys.argv[1:]],
+   'argv_clean':all(clean(arg) for arg in sys.argv[1:]),
+   'aws_env_clean':all(clean(value) for value in [*os.environ.values(), *shell.values()]),
+   'ambient_absent':all(k not in shell for k in ('EDINET_API_KEY', 'other_secret', 'Mixed_Token')),
+   'file_mode':path.stat().st_mode & 0o777 if path.is_file() else None,
+   'credential_path':str(path),
+   'shell_profile':shell.get('AWS_PROFILE'),
+   'shell_keys_absent':all(k not in shell for k in names), 'shell_prod_absent':not any(v.startswith('prod_DUMMY_') for v in shell.values()), 'keys_match':identity(values)==identity(expected),
    'keys_absent':all(k not in os.environ for k in names),
-   'env':{k:v for k,v in os.environ.items() if k.startswith('AWS_') and k not in names}}
+   'env':{k:v for k,v in os.environ.items() if k.startswith('AWS_') and k not in names and clean(v)}}
 r['docker']={k:os.environ.get(k) for k in ('DOCKER_CONFIG','DOCKER_HOST','DOCKER_CONTEXT','PATH')}
-r.update(docs_match=all(shell.get(k)==v for k,v in zip(names,doc_values)),
+r.update(docs_match=identity(values)==identity(doc_values),
          docs_absent=all(k not in shell for k in doc_names))
 # Only boolean observations persist; real CLI coverage is tested separately.
 if os.environ.get('TEST_REAL_AWS'):
     import subprocess
     r['real_exports'] = {}
-    want = doc_values if os.environ.get('TEST_DOCS_MODE') == 'ok' else expected
+    docs = os.environ.get('TEST_DOCS_MODE') == 'ok'
+    want = doc_values if docs else expected
     for form in ('env','flag'):
         for alias in ('codex-dev','codex-docs-ro','aws-updater-bc-dev','aws-updater-index-stg'):
-            env = {k:v for k,v in os.environ.items() if k.startswith('AWS_')}
+            env = {k:v for k,v in shell.items() if k.startswith('AWS_')}
             env.update(PATH='/nonexistent', HOME='/nonexistent')
             cmd = [os.environ['TEST_REAL_AWS'], 'configure', 'export-credentials', '--format', 'process']
             env.pop('AWS_PROFILE', None)
             if form == 'env': env['AWS_PROFILE'] = alias
             else: cmd += ['--profile',alias]
-            result = subprocess.run(cmd, env=env, capture_output=True, text=True)
-            try: match = all(json.loads(result.stdout).get(k)==v for k,v in zip(('AccessKeyId','SecretAccessKey','SessionToken'),want))
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
+            try:
+                data = json.loads(result.stdout)
+                match = identity([data.get(k) for k in ('AccessKeyId','SecretAccessKey','SessionToken')]) == identity(want)
             except ValueError: match = False
-            r['real_exports'][form+':'+alias] = result.returncode != 0 if alias=='aws-updater-index-stg' else result.returncode==0 and match
+            absent = alias == ('aws-updater-index-stg' if docs else 'codex-docs-ro')
+            r['real_exports'][form+':'+alias] = result.returncode != 0 if absent else result.returncode==0 and match
 p=Path(os.environ['TEST_CAPTURE'])
 p.write_text(json.dumps(r))
 Path(os.environ['TEST_DONE']).touch()
@@ -189,16 +210,14 @@ Path(os.environ['TEST_DONE']).touch()
             elif isinstance(declaration, bytes): target.write_bytes(declaration)
             else: target.write_text(declaration)
         state = tmp_path / 'state'
-        env = {k:v for k,v in os.environ.items() if not k.startswith(('AWS_', 'CODEX_', 'GH_', 'GITHUB_'))}
-        env.pop('DOCKER_HOST', None)
-        env.pop('DOCKER_CONTEXT', None)
-        env.pop('DOCKER_CONFIG', None)
+        env = {'PATH': os.environ['PATH']}
         env.update(PATH=f'{fake}:{env["PATH"]}', HOME=str(tmp_path / 'home'),
                    CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
                    TEST_WORK=str(work), TEST_GITDIR=gitdir, TEST_COMMON=common, TEST_MODE=mode,
                    TEST_CAPTURE=str(tmp_path / 'capture'), TEST_CALLS=str(tmp_path / 'calls'),
                    TEST_DOCS_PROBE=str(tmp_path / 'docs-probe'),
                    TEST_MARKER=str(tmp_path / 'injected'), TEST_DONE=str(tmp_path / 'done'),
+                   EDINET_API_KEY='fake_ambient', other_secret='fake_ambient', Mixed_Token='fake_ambient',
                    AWS_ACCESS_KEY_ID='parent_key', AWS_SECRET_ACCESS_KEY='parent_secret',
                    AWS_SESSION_TOKEN='parent_token', AWS_PROFILE='wrong-profile',
                    AWS_DEFAULT_PROFILE='prod', AWS_CONTAINER_CREDENTIALS_FULL_URI='http://unwanted',
@@ -236,20 +255,20 @@ Path(os.environ['TEST_DONE']).touch()
             assert 'prod_DUMMY_' not in result.stderr
             assert not any(secret in result.stderr for secret in SECRETS)
             return result
-        assert result.returncode == 0, result.stdout + result.stderr
-        deadline = time.monotonic() + 8
+        assert result.returncode == 0, 'launcher failed before Codex'
+        deadline = time.monotonic() + (25 if env.get('TEST_REAL_AWS') else 8)
         while not (tmp_path / 'done').exists() and time.monotonic() < deadline:
             time.sleep(.02)
-        assert (tmp_path / 'done').exists(), result.stderr
+        assert (tmp_path / 'done').exists(), 'fake Codex did not finish'
         child = json.loads((tmp_path / 'capture').read_text())
+        assert child['argv_clean'] and child['aws_env_clean']
         if declaration == 'docs-ro':
             assert (tmp_path / 'docs-probe').exists(), 'docs verification was not attempted'
             assert json.loads((tmp_path / 'docs-probe').read_text()), 'docs parent keys reached AWS probe'
         fields = dict(line.split('=',1) for line in next(state.glob('*.state')).read_text().splitlines())
         emitted = (result.stdout + result.stderr).encode() + b''.join(p.read_bytes() for p in state.rglob('*') if p.is_file())
-        for secret in SECRETS + ['parent_key','parent_secret','parent_token', 'DOCS_FAKE_KEY', 'DOCS_FAKE_SECRET', 'DOCS_FAKE_TOKEN', 'admin_DUMMY_key', 'admin_DUMMY_secret', 'admin_DUMMY_token']:
-            assert secret.encode() not in emitted
-            assert secret not in json.dumps(child['argv'])
+        secrets = SECRETS + ['parent_key','parent_secret','parent_token', 'DOCS_FAKE_KEY', 'DOCS_FAKE_SECRET', 'DOCS_FAKE_TOKEN', 'admin_DUMMY_key', 'admin_DUMMY_secret', 'admin_DUMMY_token']
+        assert not any(secret.encode() in emitted for secret in secrets), 'credential leaked to launcher output or state'
         assert not (tmp_path / 'injected').exists()
         calls = [json.loads(line) for line in (tmp_path / 'calls').read_text().splitlines()]
         return child, fields, calls
@@ -291,6 +310,7 @@ def test_stg_launches_with_verified_profile(launch):
     assert calls == [STG_CALL]
     assert fields['aws'] == STG_PROFILE and fields['aws_expiration'] == ''
     assert child['keys_absent'] and child['shell_keys_absent']
+    assert child['file_mode'] is None
     config = settings(child)
     assert config['shell_environment_policy']['set']['AWS_PROFILE'] == STG_PROFILE
     assert child['env'] == {
@@ -307,6 +327,9 @@ def test_stg_launches_with_verified_profile(launch):
 def test_positive_permissions_environment(launch):
     child, fields, calls = launch()
     assert child['keys_match']
+    assert child['keys_absent'] and child['shell_keys_absent']
+    assert child['ambient_absent']
+    assert child['file_mode'] == 0o600
     assert child['docs_absent']
     assert fields['aws'] == 'dev-669126230735'
     assert fields['aws_expiration'] == '2099-01-02T03:04:05+00:00'
@@ -324,15 +347,20 @@ def test_positive_permissions_environment(launch):
     assert 'permissions.codex-impl-dev.extends=":workspace"' in argv
     assert 'permissions.codex-impl-dev.network.enabled=true' in argv
     assert 'shell_environment_policy.inherit="all"' in argv
-    assert 'shell_environment_policy.ignore_default_excludes=true' in argv
+    assert 'shell_environment_policy.ignore_default_excludes=false' in argv
     assert 'shell_environment_policy.set.AWS_PROFILE="codex-dev"' in argv
     env = child['env']
     assert env['AWS_PROFILE'] == 'codex-dev'
+    assert child['shell_profile'] == 'codex-dev'
     assert 'AWS_DEFAULT_PROFILE' not in env
     assert 'AWS_CONTAINER_CREDENTIALS_FULL_URI' not in env
     assert 'AWS_ENDPOINT_URL_STS' not in env
-    assert env['AWS_SHARED_CREDENTIALS_FILE'] == '/dev/null'
-    # Since 059a897, dev/stg names are aliases backed by the same environment.
+    assert 'AWS_SHARED_CREDENTIALS_FILE' not in env
+    credentials = child['credential_path']
+    assert Path(credentials).parent.resolve() == Path(launch.gitdir).resolve()
+    overrides = [a for a in argv if a.startswith('shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=')]
+    assert overrides
+    assert tomllib.loads(overrides[0])['shell_environment_policy']['set']['AWS_SHARED_CREDENTIALS_FILE'] == credentials
     from configparser import ConfigParser
     config = ConfigParser(interpolation=None)
     config.read(env['AWS_CONFIG_FILE'])
@@ -340,10 +368,7 @@ def test_positive_permissions_environment(launch):
                                       'profile aws-updater-bc-dev'}
     assert all(config[section]['region'] == 'ap-northeast-1' for section in config.sections())
     assert 'credential_process' not in config['profile codex-dev']
-    for alias in ('aws-updater-index-stg',):
-        process = config['profile ' + alias]['credential_process']
-        assert all(key in process for key in ('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'))
-        assert '--profile' not in process
+    assert all('credential_process' not in config[section] for section in config.sections())
     assert env['AWS_REGION'] == 'ap-northeast-1'
     assert env['AWS_EC2_METADATA_DISABLED'] == 'true'
     assert argv[argv.index('-m')+1] == 'gpt-6.2-sol'
@@ -354,6 +379,7 @@ def test_positive_permissions_environment(launch):
 def test_failure_has_no_credentials(launch, mode):
     child, fields, calls = launch(mode)
     assert child['keys_absent']
+    assert child['file_mode'] is None
     assert fields['aws'] == 'none' and fields['aws_expiration'] == ''
     assert child['env']['AWS_PROFILE'] == 'codex-dev'
     assert 'AWS_DEFAULT_PROFILE' not in child['env']
@@ -478,14 +504,6 @@ def test_nul_declaration_rejected(launch):
     launch(declaration=b'docs-ro\x00', reject=True)
 
 
-def test_dev_template_matches_baseline():
-    baseline = subprocess.check_output(
-        ['git', 'show', '381a490:templates/codex-dev.aws-config'],
-        cwd=Path(__file__).resolve().parents[1])
-    baseline = baseline.replace('dev（669126230735）の一時鍵だけ。'.encode(), '読み取り専用の役割（669126230735）の一時鍵だけ。'.encode())
-    assert (ROOT / 'templates/codex-dev.aws-config').read_bytes() == baseline
-
-
 @pytest.mark.parametrize('scope', ['', 'profiles.unselected.'])
 @pytest.mark.parametrize('key', ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'SESSION_TOKEN', 'UNKNOWN'])
 def test_docs_config_reinjection_rejected(launch, scope, key):
@@ -498,41 +516,14 @@ def test_docs_independent_of_dev_failure(launch):
     assert fields['aws'] == 'docs-ro-670352692792'
 
 
-@pytest.mark.parametrize('docs,names', [
-    (False, ('codex-dev', 'aws-updater-index-stg', 'aws-updater-bc-dev')),
-    (True, ('codex-dev', 'codex-docs-ro', 'aws-updater-bc-dev', 'aws-updater-index-stg')),
-])
-@pytest.mark.parametrize('form', ['env', 'flag'])
-def test_real_export_credentials(tmp_path, docs, names, form):
-    aws = REAL_AWS
-    assert aws, 'real AWS CLI is required; do not skip'
-    config = ROOT / ('templates/codex-docs-ro.aws-config' if docs else 'templates/codex-dev.aws-config')
-    for name in names:
-        env = dict(PATH='/nonexistent', HOME='/nonexistent',
-                   AWS_CONFIG_FILE=str(config), AWS_SHARED_CREDENTIALS_FILE='/dev/null',
-                   AWS_EC2_METADATA_DISABLED='true',
-                   AWS_ACCESS_KEY_ID='DOCSFAKEKEY' if docs else 'DEVFAKEKEY',
-                   AWS_SECRET_ACCESS_KEY='quote"\\secret' if docs else 'devsecret',
-                   AWS_SESSION_TOKEN='docstok' if docs else 'devtok')
-        if os.environ.get('CODEX_MUTATION_TRACE'):
-            env['CODEX_MUTATION_TRACE'] = os.environ['CODEX_MUTATION_TRACE']
-        cmd = [aws, 'configure', 'export-credentials', '--format', 'process']
-        if form == 'env': env['AWS_PROFILE'] = name
-        else: cmd += ['--profile', name]
-        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
-        if (docs and name == 'aws-updater-index-stg') or (not docs and form == 'flag' and name == 'codex-dev'):
-            assert result.returncode != 0
-        else:
-            assert result.returncode == 0, (name, form, result.stderr)
-            data = json.loads(result.stdout)
-            assert data['AccessKeyId'] == env['AWS_ACCESS_KEY_ID']
-            assert data['SecretAccessKey'] == env['AWS_SECRET_ACCESS_KEY']
-            assert data['SessionToken'] == env['AWS_SESSION_TOKEN']
-
-
-def test_docs_launch_real_export(launch):
+@pytest.mark.parametrize('declaration', [None, 'docs-ro'])
+def test_real_export_credentials(launch, declaration):
     assert REAL_AWS, 'real AWS CLI required'
-    child, fields, calls = launch(extra={'TEST_DOCS_MODE':'ok', 'TEST_REAL_AWS':REAL_AWS}, declaration='docs-ro')
+    extra = {'TEST_REAL_AWS':REAL_AWS}
+    if declaration:
+        extra['TEST_DOCS_MODE'] = 'ok'
+    child, _, _ = launch(extra=extra, declaration=declaration)
+    assert child['keys_absent'] and child['shell_keys_absent']
     assert all(child['real_exports'].values()), child['real_exports']
 
 
