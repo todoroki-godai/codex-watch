@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Print a validated implementation prompt header without launching Codex."""
+import argparse
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from receipt_gate import previous_overrun, run
+
+
+def single_line(value):
+    value = value.strip()
+    if not value or len(value.splitlines()) != 1 or '\0' in value:
+        raise argparse.ArgumentTypeError('空でない1行を指定してください')
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--issue', type=int, required=True)
+    parser.add_argument('--kind', choices=('機械', '判断'), required=True)
+    parser.add_argument('--minutes', type=int, required=True)
+    for name in ('source', 'count', 'size', 'common', 'design'):
+        parser.add_argument(f'--{name}', type=single_line, required=True)
+    for name in ('review-run', 'cumulative', 'must', 'ladder'):
+        parser.add_argument(f'--{name}', type=single_line)
+    parser.add_argument('--workdir', type=Path, default=Path.cwd(), help='履歴を確認する作業場所（既定: 現在地）')
+    parser.add_argument('--restart', type=single_line, help='前回の停止理由と今回変えたこと')
+    parser.add_argument('--overdesign', type=single_line,
+                        help='過剰の点検の集計（レビュー由来の直しが続くときは数字2つが必要）')
+    args = parser.parse_args()
+
+    review = args.source.startswith('レビュー')
+    receipts = (args.review_run, args.cumulative, args.must, args.ladder)
+    if review and not all(receipts):
+        parser.error('レビュー由来には --review-run --cumulative --must --ladder が必要です')
+    if not review and any(receipts):
+        parser.error('受領の引数はレビュー由来のとき指定してください')
+    state_dir = Path(os.environ.get('CODEX_WATCH_DIR') or Path.home() / '.codex-watch')
+    if not args.restart and previous_overrun(state_dir, args.workdir):
+        parser.error('--restart に前回の停止理由と今回変えたことを書いてください')
+
+    source = f'{args.source}（run id: {args.review_run}）' if review else args.source
+    lines = [f'直しの出所: {source}']
+    if review:
+        lines.extend((f'受領①累計: {args.cumulative}', f'受領②件数: {args.must}', f'受領③7段: {args.ladder}'))
+    lines.extend((
+        f'前回の止まり: {args.restart or "なし"}',
+        f'過剰の点検: {args.overdesign or "記載なし"}',
+        f'設計レビュー: {args.design}',
+        f'作業の種類: {args.kind}',
+        f'いま起きている件数: {args.count}',
+        f'見込み量: {args.size}',
+    ))
+    if not args.size.startswith('なし'):
+        lines.append('ファイル数か行数が1.5倍を超えそうなら書き続けずに止め、超える理由と縮める案を報告する。')
+    lines.extend((f'共通部品: {args.common}', f'見込み: {args.minutes}分', f'課題: #{args.issue}'))
+    header = '\n'.join(lines) + '\n'
+    status = run(argparse.Namespace(entrypoint='codex', workdir=args.workdir), header=header)
+    if status == 0:
+        sys.stdout.write(header)
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main())

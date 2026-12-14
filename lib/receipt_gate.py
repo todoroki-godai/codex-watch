@@ -115,9 +115,10 @@ def main():
     return run(args)
 
 
-def run(args):
+def run(args, *, header=None):
   try:
-    prompt_bytes = Path(args.file).read_bytes() if args.file else sys.stdin.buffer.read()
+    prompt_bytes = (header.encode('utf-8') if header is not None else
+                    Path(args.file).read_bytes() if args.file else sys.stdin.buffer.read())
     body = prompt_bytes.decode('utf-8')
     if '\0' in body:
         raise ValueError
@@ -135,7 +136,7 @@ def run(args):
     elif source[0].startswith('なし'):
         source_line = next(i for i, line in enumerate(body.splitlines())
                            if line.startswith('直しの出所:'))
-        match = re.search(r'巡[0-9]|指摘を反映', '\n'.join(body.splitlines()[source_line + 1:]))
+        match = re.search(r'巡[0-9]|指摘を反映', body if header is not None else '\n'.join(body.splitlines()[source_line + 1:]))
         if match:
             reason = '出所を「レビュー…」に直し、受領の3行を書く必要があります。語で見ているだけ・言い換えは通る。'
     elif source[0].startswith('レビュー'):
@@ -159,7 +160,7 @@ def run(args):
     if not reason and args.entrypoint == 'codex' and args.workdir:
         values = [line[len(RESTART_FIELD):].strip() for line in body.splitlines()
                   if line.startswith(RESTART_FIELD)]
-        overrun = (len(values) != 1 or not values[0]) and previous_overrun(state_dir, args.workdir)
+        overrun = (len(values) != 1 or values[0] in ('', 'なし')) and previous_overrun(state_dir, args.workdir)
         if overrun:
             reason = RESTART_REASON
     if not reason and args.entrypoint == 'codex' and args.workdir and source and source[0].startswith('レビュー'):
@@ -167,7 +168,11 @@ def run(args):
         if (len(checks) != 1 or len(re.findall(r'\d+', checks[0])) < 2) and previous_review(state_dir, args.workdir):
             reason = '過剰の点検: を行頭に数字2つを含めて1行書いてください。例: 過剰の点検: 最初のレビューのあとに足した仕組み 3件／うち出所が無く外した 1件。自己申告で迂回できる＝捕まえるのは書き忘れ。'
     stop_match = OVERRUN_STOP if overrun else (match.group() if match else None)
-    if stop_match:
+    if match and header is not None:
+        example = '確認結果を取り入れる' if source[0].startswith('なし') else '[Must] の対象を修正する'
+        print(f'拒否: {match.group()!r} を含む引数があります。書き換え例: {example}', file=sys.stderr)
+        return 2
+    if stop_match and header is None:
         log_dir = state_dir if overrun else Path.home() / '.codex-watch'
         log = log_dir / 'receipt-gate-stops.log'
         stops = log.parent / 'receipt-gate-stops'
@@ -216,7 +221,8 @@ def run(args):
         if len(parts) != 1 or not parts[0] or (parts[0] == 'なし' or re.fullmatch(r'なし（.*）', parts[0]) and not re.sub(r'[（）()\s]', '', parts[0][3:-1])):
             print('拒否: 共通部品: を行頭に1行、既存の名前・新規・なし（理由）のいずれかで書いてください。', file=sys.stderr)
             return 2
-  print(f'receipt-gate v1 pass sha256={hashlib.sha256(prompt_bytes).hexdigest()}')
+  if header is None:
+    print(f'receipt-gate v1 pass sha256={hashlib.sha256(prompt_bytes).hexdigest()}')
   return 0
 
 

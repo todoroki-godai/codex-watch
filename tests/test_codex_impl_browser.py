@@ -179,11 +179,11 @@ if os.environ['TEST_BROWSER_MODE'] == 'cdp':
 
     cdp_tags = set()
 
-    def run(tail, *, port=41321, mode='ok', override=chromium, opt_out='0', turns=None, pause=False):
+    def run(tail, *, port=41321, mode='ok', override=chromium, opt_out='0', turns=None, pause=False, header=SOURCE):
         if mode == 'cdp':
             cdp_tags.add(port)
         prompt = tmp_path / f'input {port}.md'
-        original = (SOURCE + tail).encode('utf-8')
+        original = (header + tail).encode('utf-8')
         prompt.write_bytes(original)
         env = {k: v for k, v in os.environ.items() if not k.startswith(('AWS_', 'CODEX_', 'GH_', 'GITHUB_'))}
         if 'CODEX_BROWSER_TRACE' in os.environ:
@@ -484,6 +484,79 @@ def await_condition(predicate, timeout=5):
 
 
 CONTINUE = '未完了: 続きあり'
+
+
+@pytest.mark.parametrize('research', [True, False])
+def test_estimate_stop_policy(launch, tmp_path, research):
+    run, work, _, state = launch
+    header = SOURCE.replace('1ファイル・1行', '　なし（実測）') if research else SOURCE
+    result, _ = run('見込み: 5分\n', opt_out='1', header=header)
+    assert result.returncode == 0, result.stderr
+    captured = tmp_path / 'prompt-41321'
+    assert await_condition(captured.exists)
+    progress = str(work / '.tmp' / f'progress-{result.stdout.strip()}.md')
+    resumed, _ = run('', opt_out='1', header=header,
+                     turns=[(CONTINUE, 0, False), ('完了', 0, False)])
+    assert resumed.returncode == 0, resumed.stderr
+    assert await_condition(lambda: 'continue_count=1' in (state / f'{resumed.stdout.strip()}.state').read_text())
+    resume = json.loads((tmp_path / 'calls').read_text().splitlines()[1])[1][-1]
+    for instruction in (captured.read_text(), resume):
+        assert '頭の判断が要るとき・外部の事情で進めないとき' in instruction
+        assert ('停止: 見込み超過' in instruction) is not research
+        assert ('見込みの2倍' in instruction) is research
+    if research:
+        assert progress in captured.read_text()
+        assert '見込み量の超過で止まる' not in captured.read_text()
+    else:
+        assert captured.read_bytes().startswith(DECISION_LINE.encode() + b'\n')
+        assert captured.read_bytes().endswith(OVERRUN_SUFFIX)
+
+
+@pytest.mark.parametrize('review,size', [(False, '2ファイル・30行'), (False, 'なし（実測）'), (True, '2ファイル・30行')])
+def test_prompt_header(tmp_path, review, size):
+    options = ['--issue', '3406', '--kind', '判断', '--source', 'レビュー巡1' if review else 'なし',
+               '--count', '1件（試験）', '--size', size, '--minutes', '10',
+               '--common', '新規', '--design', '対象外（試験）']
+    if review:
+        options += ['--review-run', 'review-abc', '--cumulative', '1ファイル・1行',
+                    '--must', '1件（試験）', '--ladder', '㋑']
+    env = {**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(tmp_path)}
+    command = [str(ROOT / 'bin/codex-prompt-header'), *options]
+    header = subprocess.run(command, cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert header.returncode == 0, header.stderr
+    assert '課題: #3406' in header.stdout
+    assert ('1.5倍' in header.stdout) is not size.startswith('なし')
+    assert ('受領③7段: ㋑' in header.stdout) is review
+    if review:
+        assert 'review-abc' in header.stdout
+    prompt = tmp_path / 'prompt.md'
+    prompt.write_text(header.stdout)
+    gate = ['python3', str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex',
+            '--file', str(prompt), '--workdir', str(tmp_path)]
+    subprocess.run(gate, env=env, check=True, capture_output=True)
+    for term in (['sHoUlD'] if review else ['指摘を反映', '巡2']):
+        denied = subprocess.run(command + ['--common', term], cwd=tmp_path, env=env, text=True, capture_output=True)
+        assert denied.returncode == 2 and not denied.stdout and '書き換え例' in denied.stderr
+    (tmp_path / 'old.state').write_text(f'workdir={tmp_path}\nstarted_at={int(time.time())}\n')
+    (tmp_path / 'old.report').write_text('停止: 見込み超過\n')
+    denied = subprocess.run(gate, env=env, text=True, capture_output=True)
+    assert denied.returncode == 2 and '前回の止まり:' in denied.stderr
+    assert (tmp_path / 'receipt-gate-stops.log').is_file()
+    denied = subprocess.run(command, cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert denied.returncode == 2 and '--restart' in denied.stderr and not denied.stdout
+    restarted = subprocess.run(command + ['--restart', '作業範囲を縮小'], cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert restarted.returncode == 0 and '前回の止まり: 作業範囲を縮小' in restarted.stdout
+    assert len((tmp_path / 'receipt-gate-stops.log').read_text().splitlines()) == 1
+    if review:
+        (tmp_path / 'old.log').write_text(header.stdout)
+        restarted_command = command + ['--restart', '作業範囲を縮小']
+        denied = subprocess.run(restarted_command, cwd=tmp_path, env=env, text=True, capture_output=True)
+        assert denied.returncode == 2 and '過剰の点検:' in denied.stderr and not denied.stdout
+        checked = subprocess.run(restarted_command + ['--overdesign', '足した仕組み1件／外した仕組み0件'],
+                                 cwd=tmp_path, env=env, text=True, capture_output=True)
+        assert checked.returncode == 0, checked.stderr
+        prompt.write_text(checked.stdout)
+        subprocess.run(gate, env=env, check=True, capture_output=True)
 
 
 def launch_turns(launch, turns, *, pause=False):

@@ -384,7 +384,7 @@ def test_common_part_after_required_fields(check, missing):
 def test_common_part_order_mutation(check, missing):
     source = (ROOT / 'lib/receipt_gate.py').read_text()
     start = source.index("    if not volume[0].startswith('なし'):\n        parts =")
-    end = source.index("  print(f'receipt-gate", start)
+    end = source.index("  if header is None:", start)
     block = source[start:end].replace('    ', '  ', 1)
     block = block.replace("        parts =", "        print('MUTANT', file=sys.stderr)\n        parts =", 1)
     source = source[:start] + source[end:]
