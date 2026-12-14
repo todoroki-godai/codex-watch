@@ -126,8 +126,10 @@ AWS_HELPER="$(cd "$SCRIPT_DIR/.." && pwd)/lib/codex_impl_aws.py"
 python3 "$AWS_HELPER" --check-config "$WORKDIR"
 AWS_LAUNCH_PROFILE=codex-dev
 if [ "${CODEX_IMPL_AWS_PROFILE:-}" = aws-updater-index-stg ]; then
-  AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" --stg)"
-  AWS_LAUNCH_PROFILE=aws-updater-index-stg
+  if [[ -n "$GIT_DIR_ABS" ]]; then
+    AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" --stg)"
+    AWS_LAUNCH_PROFILE=aws-updater-index-stg
+  fi
 elif [[ ${CODEX_IMPL_AWS_PROFILE+x} ]]; then
   echo '拒否: CODEX_IMPL_AWS_PROFILE に指定できるのは aws-updater-index-stg だけです' >&2
   exit 5
@@ -290,11 +292,16 @@ PYFS
 )"
 SANDBOX_ARGS+=(-c "$FILESYSTEM")
 # The helper returns settings and a path, never temporary credential values.
+remove_aws_credentials() {
+  if [[ "$AWS_SHARED_CREDENTIALS_FILE" != /dev/null ]]; then rm -f -- "$AWS_SHARED_CREDENTIALS_FILE"; fi
+}
 ORIGINAL_PATH="$PATH"
 if [[ "$AWS_LAUNCH_PROFILE" == codex-dev ]]; then
-  AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" "$CODEX_AWS_ACCOUNT" "${GIT_DIR_ABS:-$WORKDIR}")"
+  AWS_ENV_UPDATES="$(python3 "$AWS_HELPER" "$CODEX_AWS_ACCOUNT" "$GIT_DIR_ABS")"
 fi
 eval "$AWS_ENV_UPDATES"
+trap remove_aws_credentials EXIT
+trap 'exit 143' TERM
 unset AWS_ENV_UPDATES
 if [[ "$AWS_SHARED_CREDENTIALS_FILE" != /dev/null ]]; then
   SANDBOX_ARGS+=(-c "$(python3 -c 'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=" + json.dumps(os.environ["AWS_SHARED_CREDENTIALS_FILE"], ensure_ascii=False).replace(chr(127), r"\u007f"))')")
@@ -365,7 +372,8 @@ wait_for_codex_child() {
 # 先に原本を stdin に開き、注記と原本を順に渡す。
 run_codex() {
   trap '' HUP
-  trap 'if [[ "$AWS_SHARED_CREDENTIALS_FILE" != /dev/null ]]; then rm -f -- "$AWS_SHARED_CREDENTIALS_FILE"; fi' EXIT
+  trap remove_aws_credentials EXIT
+  exec </dev/null >"$LOG_FILE" 2>&1
   local status=0 count=0 stopped=0 child_pid='' session_id='' filter_status next_report="$REPORT_FILE.next"
   trap 'stopped=1; stop_codex_child' TERM
   { nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$REPORT_FILE" - \
@@ -441,8 +449,9 @@ run_codex() {
 codex_index_claude || echo "Claude 索引の作成に失敗しました: $RUN_ID" >&2
 
 # Watch the shell through the last report and Chromium cleanup.
-run_codex </dev/null >"$LOG_FILE" 2>&1 &
+run_codex &
 CODEX_PID=$!
+trap - EXIT TERM  # The background wrapper now owns the credential file.
 printf 'pid=%s\nstarted_at=%s\nstarted_at_human=%s\n' \
   "$CODEX_PID" "$(date +%s)" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$STATE_FILE"
 echo "$RUN_ID"

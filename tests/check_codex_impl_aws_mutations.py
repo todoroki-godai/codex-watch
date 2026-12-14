@@ -15,6 +15,11 @@ assert not subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT), 
 BASE = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT).decode().strip()
 OUT.mkdir(parents=True, exist_ok=True)
 cases = [
+    ('cleanup-early', 'bin/codex-impl', '\ntrap remove_aws_credentials EXIT', '\n: # skip parent cleanup', 'credentials_removed_on_invalid_skills_filter'),
+    ('cleanup-workdir-fallback', 'bin/codex-impl', '"$CODEX_AWS_ACCOUNT" "$GIT_DIR_ABS"', '"$CODEX_AWS_ACCOUNT" "${GIT_DIR_ABS:-$WORKDIR}"', 'no_credentials_outside_git'),
+    ('cleanup-background', 'bin/codex-impl', '  trap remove_aws_credentials EXIT', '  : # skip wrapper cleanup', 'credentials_removed_after_child_stops'),
+    ('cleanup-log-before-trap', 'bin/codex-impl', '  trap remove_aws_credentials EXIT\n  exec </dev/null >"$LOG_FILE" 2>&1', '  exec </dev/null >"$LOG_FILE" 2>&1\n  trap remove_aws_credentials EXIT', 'credentials_removed_if_log_cannot_open'),
+    ('cleanup-docker-exception', 'lib/codex_impl_aws.py', 'atexit.register(cleanup, missing_ok=True)', 'atexit.register(lambda: None)', 'credentials_removed_on_docker_config_failure'),
     # Bash DEBUG reports the array assignment as one command. Append the changed
     # option separately so its execution also appears in the line trace.
     ('env-narrow-default-excludes', 'bin/codex-impl',
@@ -24,7 +29,7 @@ cases = [
      'SANDBOX_ARGS+=(-c \'shell_environment_policy.ignore_default_excludes=true\')', 'positive_permissions'),
     ('env-narrow-path-override', 'bin/codex-impl', '  SANDBOX_ARGS+=(-c "$(python3 -c \'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=', '  : # SANDBOX_ARGS+=(-c "$(python3 -c \'import json, os; print("shell_environment_policy.set.AWS_SHARED_CREDENTIALS_FILE=', 'positive_permissions'),
     ('env-narrow-file-mode', 'lib/codex_impl_aws.py', 'os.fchmod(stream.fileno(), 0o600)', 'os.fchmod(stream.fileno(), 0o644)', 'positive_permissions'),
-    ('env-narrow-common-dir', 'bin/codex-impl', '"$CODEX_AWS_ACCOUNT" "${GIT_DIR_ABS:-$WORKDIR}"', '"$CODEX_AWS_ACCOUNT" "$GIT_COMMON_ABS"', 'positive_permissions'),
+    ('env-narrow-common-dir', 'bin/codex-impl', '"$CODEX_AWS_ACCOUNT" "$GIT_DIR_ABS"', '"$CODEX_AWS_ACCOUNT" "$GIT_COMMON_ABS"', 'positive_permissions'),
     ('env-narrow-env-alias', 'lib/codex_impl_aws.py', "            updates['AWS_SHARED_CREDENTIALS_FILE']", "            updates['RUN_AUTH'] = credentials['AWS_SESSION_TOKEN']\n            updates['AWS_SHARED_CREDENTIALS_FILE']", 'positive_permissions'),
     ('env-narrow-argv-value', 'bin/codex-impl', '  export -n AWS_SHARED_CREDENTIALS_FILE',
      '  SANDBOX_ARGS+=(-c "shell_environment_policy.set.RUN_AUTH=\\"$(sed -n \'2s/^[^=]*= //p\' "$AWS_SHARED_CREDENTIALS_FILE")\\"")\n'
@@ -132,7 +137,7 @@ for name, filename, old, new, select in cases:
     wrapper.chmod(0o755)
     # Shell DEBUG observes line numbers only. Python stdin tracing covers heredocs.
     shell = folder / 'bin/codex-impl'
-    shell.write_text(shell.read_text().replace('set -euo pipefail', 'set -euo pipefail\ntrap \'printf "%s\\n" "$LINENO" >> "$CODEX_MUTATION_TRACE/bash-lines"\' DEBUG'))
+    shell.write_text(shell.read_text().replace('set -euo pipefail', 'set -euo pipefail; set -T\ntrap \'printf "%s\\n" "$LINENO" >> "$CODEX_MUTATION_TRACE/bash-lines"\' DEBUG'))
     command = [sys.executable, '-m', 'pytest', str(ROOT / 'tests/test_codex_impl_aws.py'),
                '-q', '--tb=short', '-k', select, '--basetemp', str(folder / 'tmp')]
     env = dict(os.environ, CODEX_AWS_TEST_ROOT=str(folder), PYTHONDONTWRITEBYTECODE='1',

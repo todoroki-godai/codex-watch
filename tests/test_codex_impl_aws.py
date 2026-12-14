@@ -31,6 +31,7 @@ def launch(tmp_path):
     gitdir = common + '/worktrees/test'
     Path(gitdir).mkdir(parents=True)
     executable(fake / 'git', '''import os,sys
+if not os.environ['TEST_GITDIR']: sys.exit(128)
 if '--absolute-git-dir' in sys.argv: print(os.environ['TEST_GITDIR'])
 elif '--git-common-dir' in sys.argv: print(os.environ['TEST_COMMON'])
 elif '--show-toplevel' in sys.argv: print(os.environ['TEST_WORK'])
@@ -200,8 +201,14 @@ if os.environ.get('TEST_REAL_AWS'):
 p=Path(os.environ['TEST_CAPTURE'])
 p.write_text(json.dumps(r))
 Path(os.environ['TEST_DONE']).touch()
+status = os.environ.get('TEST_CHILD_EXIT')
+if status == '143':
+    import time
+    time.sleep(5)
+if status: sys.exit(37)
 ''')
-    def run(mode='ok', extra=None, *, config_text=None, config_at='home', reject=False, unreadable=False, declaration=None, rejected_calls=()):
+    def run(mode='ok', extra=None, *, config_text=None, config_at='home', reject=False, unreadable=False,
+            declaration=None, rejected_calls=(), preflight_exit=None, child_exit=None):
         if declaration is not None:
             target = work / '.claude/codex-aws-account'
             target.parent.mkdir(exist_ok=True)
@@ -240,8 +247,29 @@ Path(os.environ['TEST_DONE']).touch()
                 config.mkdir()  # EISDIR is deterministic even when tests run as root.
             else:
                 config.write_text(config_text)
-        result = subprocess.run(['bash', *([] if reject else ['-x']), str(ROOT / 'bin/codex-impl'), str(work), str(prompt)],
+        bash_args = [] if reject else ['-x']
+        if child_exit is not None:
+            env['TEST_CHILD_EXIT'] = str(child_exit)
+            bash_args += ['-c', '''
+date() {
+  if [[ "$TEST_CHILD_EXIT:$1" == '1:+%Y%m%d-%H%M%S' ]]; then
+    mkdir "$CODEX_WATCH_DIR/0-impl-fixture-$$.log"
+    echo fixture
+  else command date "$@"; fi
+}
+source "$@"
+if [[ "$TEST_CHILD_EXIT" == 143 ]]; then
+  while [[ ! -f "$TEST_DONE" ]] && kill -0 "$CODEX_PID" 2>/dev/null; do sleep .02; done
+  kill -TERM "$CODEX_PID"
+fi
+wait "$CODEX_PID"
+''', 'wait-wrapper']
+        result = subprocess.run(['bash', *bash_args, str(ROOT / 'bin/codex-impl'), str(work), str(prompt)],
                                 env=env, capture_output=True, text=True, timeout=15)
+        if preflight_exit is not None:
+            assert result.returncode == preflight_exit
+            assert not result.stdout and not (tmp_path / 'capture').exists()
+            return result
         if reject:
             assert result.returncode != 0, 'unsafe or indeterminate config launched Codex'
             assert len(result.stderr.splitlines()) == 1
@@ -255,7 +283,10 @@ Path(os.environ['TEST_DONE']).touch()
             assert 'prod_DUMMY_' not in result.stderr
             assert not any(secret in result.stderr for secret in SECRETS)
             return result
-        assert result.returncode == 0, 'launcher failed before Codex'
+        assert result.returncode == (child_exit or 0), 'unexpected launcher or wrapper exit'
+        if child_exit == 1:
+            assert not (tmp_path / 'capture').exists()
+            return result
         deadline = time.monotonic() + (25 if env.get('TEST_REAL_AWS') else 8)
         while not (tmp_path / 'done').exists() and time.monotonic() < deadline:
             time.sleep(.02)
@@ -270,7 +301,8 @@ Path(os.environ['TEST_DONE']).touch()
         secrets = SECRETS + ['parent_key','parent_secret','parent_token', 'DOCS_FAKE_KEY', 'DOCS_FAKE_SECRET', 'DOCS_FAKE_TOKEN', 'admin_DUMMY_key', 'admin_DUMMY_secret', 'admin_DUMMY_token']
         assert not any(secret.encode() in emitted for secret in secrets), 'credential leaked to launcher output or state'
         assert not (tmp_path / 'injected').exists()
-        calls = [json.loads(line) for line in (tmp_path / 'calls').read_text().splitlines()]
+        calls_path = tmp_path / 'calls'
+        calls = [json.loads(line) for line in calls_path.read_text().splitlines()] if calls_path.exists() else []
         return child, fields, calls
     run.common, run.gitdir, run.work = common, gitdir, work
     return run
@@ -376,6 +408,49 @@ def test_positive_permissions_environment(launch):
     assert env['AWS_EC2_METADATA_DISABLED'] == 'true'
     assert argv[argv.index('-m')+1] == 'gpt-6.2-sol'
     assert fields['mode'] == 'workspace-write'
+
+
+def test_credentials_removed_on_invalid_skills_filter(launch, tmp_path):
+    result = launch(extra={'CODEX_SKILLS_FILTER': 'invalid'}, preflight_exit=2)
+    assert 'CODEX_SKILLS_FILTER:' in result.stderr
+    assert 'get-caller-identity' in (tmp_path / 'calls').read_text()
+    assert not list(tmp_path.rglob('.codex-aws-*'))
+
+
+def test_credentials_removed_on_docker_config_failure(launch, tmp_path):
+    (tmp_path / 'sitecustomize.py').write_text('''
+import os
+from pathlib import Path
+import tempfile
+def fail(**kwargs):
+    assert len(list(Path(os.environ['TEST_GITDIR']).iterdir())) == 1
+    raise OSError('fixture: Docker config creation failed')
+tempfile.mkdtemp = fail
+''')
+    result = launch(extra={'PYTHONPATH': str(tmp_path), 'DOCKER_HOST': 'unix:///fixture'}, preflight_exit=1)
+    assert 'OSError: fixture: Docker config creation failed' in result.stderr
+    assert not list(tmp_path.rglob('.codex-aws-*'))
+
+
+@pytest.mark.parametrize('status', [37, 143])
+def test_credentials_removed_after_child_stops(launch, status):
+    child, _, _ = launch(child_exit=status)
+    assert child['keys_match']
+    assert not Path(child['credential_path']).exists()
+
+
+def test_credentials_removed_if_log_cannot_open(launch, tmp_path):
+    result = launch(child_exit=1)
+    assert '.log: Is a directory' in result.stderr
+    assert not list(tmp_path.rglob('.codex-aws-*'))
+
+
+@pytest.mark.parametrize('extra', [{}, {'CODEX_IMPL_AWS_PROFILE': STG_PROFILE}])
+def test_no_credentials_outside_git(launch, tmp_path, extra):
+    child, fields, calls = launch(extra=extra | {'TEST_GITDIR': '', 'CODEX_IMPL_ALLOW_MAIN': '1'})
+    assert fields['aws'] == 'none' and child['credential_path'] == '/dev/null'
+    assert child['keys_absent'] and child['shell_keys_absent'] and not calls
+    assert not list(tmp_path.rglob('.codex-aws-*'))
 
 
 @pytest.mark.parametrize('mode', ['wrong','admin','other-role','prefix','arn-account','sts-fail','export-fail','expired','missing','bad-time','malformed'])

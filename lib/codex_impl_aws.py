@@ -1,4 +1,5 @@
 """Emit shell-quoted environment updates in memory only; never log AWS output."""
+import atexit
 import datetime as dt
 import json
 import os
@@ -70,6 +71,8 @@ def prepare(config, directory, docs=False):
         'AWS_PROFILE': 'codex-dev', 'AWS_EC2_METADATA_DISABLED': 'true',
         'CODEX_IMPL_AWS_STATE': 'none', 'CODEX_IMPL_AWS_EXPIRATION': '',
     }
+    if not directory:
+        return updates
     try:
         # Disallow inherited endpoint redirection for the account check/export.
         probe_env = {k: v for k, v in os.environ.items()
@@ -190,6 +193,10 @@ if __name__ == '__main__':
         if name.startswith('CODEX_AWS_DOCS_'):
             del os.environ[name]
     updates = prepare_stg() if sys.argv[1:] == ['--stg'] else prepare(config, sys.argv[2], docs=docs)
+    credentials_file = updates['AWS_SHARED_CREDENTIALS_FILE']
+    cleanup = Path(credentials_file).unlink if credentials_file != '/dev/null' else None
+    if cleanup is not None:
+        atexit.register(cleanup, missing_ok=True)
     if updates['CODEX_IMPL_AWS_STATE'] == 'dev-669126230735':
         docker_updates = prepare_docker()
         if 'DOCKER_HOST' in docker_updates:
@@ -201,3 +208,6 @@ if __name__ == '__main__':
             print('unset ' + name)
     for name, value in updates.items():
         print('export ' + name + '=' + shlex.quote(value))
+    sys.stdout.flush()
+    if cleanup is not None:
+        atexit.unregister(cleanup)  # The launcher now owns the credential file.
