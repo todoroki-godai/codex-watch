@@ -1124,8 +1124,8 @@ def test_override_still_selected_when_path_compare_fails(tmp_path, monkeypatch):
     assert launcher.select_codex() == (str(fixed), "0.171.0")
 
 @pytest.mark.parametrize("kind", ["impl", "review"])
-@pytest.mark.parametrize("scenario,expected", [("deep", "222"), ("none", None), ("nearest", "111")])
-def test_claude_ancestor_state(launch, kind, scenario, expected):
+@pytest.mark.parametrize("scenario,expected", [("deep", "222"), ("none", None), ("nearest", "111"), ("space", "222"), ("spoof", None)])
+def test_claude_ancestor_index(launch, kind, scenario, expected):
     root, _, _, run, _ = launch
     ps = root / "fake-bin/ps"
     executable(ps, '''
@@ -1136,16 +1136,23 @@ parents = {'111': '222', '222': '333', '333': '0'}
 commands = {'111': '/tmp/not-claude', '222': '/opt/homebrew/bin/claude', '333': '/bin/claude'}
 if scenario == 'none': commands['222'] = '/tmp/claude-helper'; commands['333'] = '/bin/sh'
 if scenario == 'nearest': commands['111'] = '/opt/homebrew/bin/claude'
+if scenario == 'space': commands['222'] = '  /path with spaces/claude  '
+if scenario == 'spoof': commands['222'] = '/tmp/other claude'; commands['333'] = '/bin/sh'
 if 'ppid=' in sys.argv:
-    print(parents.get(pid, '111'), '/bin/sh')
+    print(' ', parents.get(pid, '111'))
+elif 'lstart=' in sys.argv:
+    print('Mon Jan  2 03:04:05 2023')
 else:
     print(commands.get(pid, '/bin/sh'))
 ''')
-    result = run(kind, ANCESTORS=scenario)
+    result = run(kind, ANCESTORS=scenario, TZ="UTC")
     assert result.returncode == 0, result.stderr
     state = (root / "state" / f"{result.stdout.strip()}.state").read_text().splitlines()
-    assert [line for line in state if line.startswith("claude_pid=")] == (
-        [f"claude_pid={expected}"] if expected else [])
+    assert not any(line.startswith("claude_pid=") for line in state)
+    indexes = list((root / "state/by-claude").glob("*/*"))
+    assert [p.relative_to(root / "state/by-claude").as_posix() for p in indexes] == (
+        [f"{expected}-1672628645/{result.stdout.strip()}"] if expected else [])
+    assert all(p.read_bytes() == b"" for p in indexes)
     assert f"workdir={root / 'project/nested'}" in state
     assert "requested_model=gpt-6.2-sol" in state
     if scenario == "deep":

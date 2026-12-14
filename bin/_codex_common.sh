@@ -29,16 +29,18 @@
 #        （state の `log=` が指すファイル以外を渡された場合の素通りを塞ぐ最小限の対策。
 #        「run/session の同一性を証明する」までは踏み込まない＝別 issue 候補）
 
-# 起動口の祖先を近い順に調べ、Claude Code の実行ファイルだけを記録する。
-codex_claude_pid_state() {
-  local pid=$$ parent command
-  while read -r parent command < <(ps -o ppid= -o comm= -p "$pid" 2>/dev/null); do
-    [[ "$parent" =~ ^[0-9]+$ ]] && (( parent > 0 )) || break
-    pid="$parent"
+# Claude の PID と起動時刻で run を索引付けする。
+codex_index_claude() {
+  local pid=$$ command started epoch dir
+  while pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')" && [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 0 )); do
     command="$(ps -o comm= -p "$pid" 2>/dev/null)" || break
     command="${command#"${command%%[![:space:]]*}"}"
+    command="${command%"${command##*[![:space:]]}"}"
     if [[ "${command##*/}" == claude ]]; then
-      printf 'claude_pid=%s\n' "$pid"
+      started="$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null)" || return 1
+      epoch="$(LC_ALL=C python3 -c 'import datetime,sys; print(int(datetime.datetime.strptime(sys.argv[1].strip(), "%a %b %d %H:%M:%S %Y").timestamp()))' "$started")" || return 1
+      dir="$STATE_DIR/by-claude/$pid-$epoch"
+      mkdir -p "$dir" && : > "$dir/$RUN_ID" || return 1
       break
     fi
   done

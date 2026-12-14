@@ -413,7 +413,6 @@ CODEX_PID=$!
   echo "skills_suppressed=$SKILLS_SUPPRESSED"
   codex_github_account_state
   codex_summary_state
-  codex_claude_pid_state
   printf '%s\n' "$CODEX_LAUNCH_SKILLS_STATE"
   echo "requested_model=$REQUESTED_MODEL"
   if [[ -n "$ASTRA_REASON" ]]; then printf 'astra_reason=%s\n' "$ASTRA_REASON"; fi
@@ -431,6 +430,7 @@ CODEX_PID=$!
   echo "reviewer=$LABEL"
   echo "kind_label=$CODEX_REVIEW_KIND_LABEL"
 } > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"
+codex_index_claude || echo "Claude 索引の作成に失敗しました: $RUN_ID" >&2
 
 # 巡行を本文へ追記する（none:/bypass は record 側が無害にスキップする）。失敗しても
 # 発注自体は既に開始済みなので dispatch を殺さない（stderr へ警告のみ）。
