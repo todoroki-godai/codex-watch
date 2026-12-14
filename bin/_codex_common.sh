@@ -29,6 +29,21 @@
 #        （state の `log=` が指すファイル以外を渡された場合の素通りを塞ぐ最小限の対策。
 #        「run/session の同一性を証明する」までは踏み込まない＝別 issue 候補）
 
+# 起動口の祖先を近い順に調べ、Claude Code の実行ファイルだけを記録する。
+codex_claude_pid_state() {
+  local pid=$$ parent command
+  while read -r parent command < <(ps -o ppid= -o comm= -p "$pid" 2>/dev/null); do
+    [[ "$parent" =~ ^[0-9]+$ ]] && (( parent > 0 )) || break
+    pid="$parent"
+    command="$(ps -o comm= -p "$pid" 2>/dev/null)" || break
+    command="${command#"${command%%[![:space:]]*}"}"
+    if [[ "${command##*/}" == claude ]]; then
+      printf 'claude_pid=%s\n' "$pid"
+      break
+    fi
+  done
+}
+
 check_workdir_disk_space() {
   local available output
   if output="$(LC_ALL=C df -Pk "$1" 2>/dev/null)"; then

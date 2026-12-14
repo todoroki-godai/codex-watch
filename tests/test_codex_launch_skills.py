@@ -1,5 +1,6 @@
 """Both launchers with a fake Codex, credentials and HOME."""
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -1121,3 +1122,39 @@ def test_override_still_selected_when_path_compare_fails(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(first.parent))
     monkeypatch.setenv("CODEX_WATCH_CODEX", str(fixed))
     assert launcher.select_codex() == (str(fixed), "0.171.0")
+
+@pytest.mark.parametrize("kind", ["impl", "review"])
+@pytest.mark.parametrize("scenario,expected", [("deep", "222"), ("none", None), ("nearest", "111")])
+def test_claude_ancestor_state(launch, kind, scenario, expected):
+    root, _, _, run, _ = launch
+    ps = root / "fake-bin/ps"
+    executable(ps, '''
+import os, sys
+pid = sys.argv[sys.argv.index('-p') + 1]
+scenario = os.environ['ANCESTORS']
+parents = {'111': '222', '222': '333', '333': '0'}
+commands = {'111': '/tmp/not-claude', '222': '/opt/homebrew/bin/claude', '333': '/bin/claude'}
+if scenario == 'none': commands['222'] = '/tmp/claude-helper'; commands['333'] = '/bin/sh'
+if scenario == 'nearest': commands['111'] = '/opt/homebrew/bin/claude'
+if 'ppid=' in sys.argv:
+    print(parents.get(pid, '111'), '/bin/sh')
+else:
+    print(commands.get(pid, '/bin/sh'))
+''')
+    result = run(kind, ANCESTORS=scenario)
+    assert result.returncode == 0, result.stderr
+    state = (root / "state" / f"{result.stdout.strip()}.state").read_text().splitlines()
+    assert [line for line in state if line.startswith("claude_pid=")] == (
+        [f"claude_pid={expected}"] if expected else [])
+    assert f"workdir={root / 'project/nested'}" in state
+    assert "requested_model=gpt-6.2-sol" in state
+    if scenario == "deep":
+        baseline = run(kind, ANCESTORS="none")
+        assert baseline.returncode == 0, baseline.stderr
+        baseline_state = (root / "state" / f"{baseline.stdout.strip()}.state").read_text().splitlines()
+        def stable(lines, run_id):
+            volatile = ("claude_pid=", "pid=", "started_at=", "started_at_human=", "continue_count=")
+            values = sorted((line.rsplit(".", 1)[0] if line.startswith("effective_prompt=") else line)
+                            .replace(run_id, "RUN_ID") for line in lines if not line.startswith(volatile))
+            return len(values), hashlib.sha256("\n".join(values).encode()).hexdigest()
+        assert stable(state, result.stdout.strip()) == stable(baseline_state, baseline.stdout.strip())

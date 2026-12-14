@@ -413,6 +413,7 @@ CODEX_PID=$!
   echo "skills_suppressed=$SKILLS_SUPPRESSED"
   codex_github_account_state
   codex_summary_state
+  codex_claude_pid_state
   printf '%s\n' "$CODEX_LAUNCH_SKILLS_STATE"
   echo "requested_model=$REQUESTED_MODEL"
   if [[ -n "$ASTRA_REASON" ]]; then printf 'astra_reason=%s\n' "$ASTRA_REASON"; fi
