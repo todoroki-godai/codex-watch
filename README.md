@@ -130,7 +130,7 @@ git revert --no-commit $(git rev-list --first-parent efe4aad..HEAD)
   トップレベルと全 profiles の `shell_environment_policy.set` に `AWS_PROFILE` 以外の `AWS_` キーまたは `CODEX_AWS_DOCS_` キーがあれば拒否する。読取・解析不能も拒否し、値は表示しない。存在しない任意設定は許容する。
   `AWS_PROFILE` は CLI で `codex-dev` に上書きする。継承の絞り込み（Should）は既存の環境継承契約への影響があるため今回は範囲外。
 - `gpt-6.1-sol` は codex-cli 0.159.1 の `codex debug models` に掲載（visibility=list）を確認済み（2026-09-30）。前任の `gpt-6-sol` は 0.156.1 で受理・0.154.0 では 400 で即終了した。古い CLI では codex-watch が「報告ファイルが空」と表示する。対処は CLI の更新か利用可能なモデルの指定。
-- `codex-impl` の effort 既定は `medium`。`CODEX_IMPL_EFFORT=` を指定すると `-c model_reasoning_effort` を付けず config.toml の既定に従う。レビューの既定は変更しない。
+- `codex-impl` の effort 既定は `medium`。`CODEX_IMPL_EFFORT=` を指定すると `-c model_reasoning_effort` を付けず config.toml の既定に従う。レビューの既定は config.toml に従う。astra はどちらも未指定時 high（明示した空文字は config.toml に従う）。
 - **`codex-review` は発注前に `REVIEW_GOAL_CUT` を必須で検査する**（`pr:`/`issue:` の実発注のみ。
   `none:` 発注と `CODEX_REVIEW_NO_GATE` bypass は対象外）。なぜ要るか — 「目的への寄与がゼロの
   成果物がレビュー巡を費やして最後に撤去される」事故（2026-09-03。denylist 型 lint に

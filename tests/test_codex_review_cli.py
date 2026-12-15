@@ -97,6 +97,7 @@ def _run(
     review_goal_cut: str,
     gate_check: bool,
     model: str | None = "gpt-6.2-sol",
+    effort: str | None = None,
 ) -> subprocess.CompletedProcess:
     workdir = tmp_path / "workdir"
     workdir.mkdir(exist_ok=True)
@@ -112,6 +113,8 @@ def _run(
     env["CODEX_SUMMARY"] = "#0"
     for key in ("CODEX_REVIEW_MODEL", "CODEX_REVIEW_EFFORT", "CODEX_REVIEW_NO_GATE", "CODEX_REVIEW_ACK_PHRASING"):
         env.pop(key, None)
+    if effort is not None:
+        env["CODEX_REVIEW_EFFORT"] = effort
     env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
     env["CODEX_WATCH_DIR"] = str(state_dir)
     env["CODEX_REVIEW_KIND_LABEL"] = "コード"
@@ -133,6 +136,20 @@ def _run(
         text=True,
         timeout=30,
     )
+
+
+@pytest.mark.parametrize("model,effort,expected", [("astra", None, "high"), ("gpt-6.3-astra", None, "high"), ("gpt-6.3-astra-v2", None, "high"), ("gpt-6.3-astra", "", ""), ("astra", "medium", "medium"), ("terra", None, ""), ("sol", None, ""), ("luna", None, "")])
+def test_review_effort_defaults(fake_bin, tmp_path, monkeypatch, model, effort, expected):
+    monkeypatch.setenv("CODEX_ASTRA_REASON", "② 設計判断")
+    result = _run(fake_bin, tmp_path, review_target="issue:example-org/example-repo#1", review_goal_cut=VALID_GOAL_CUT, gate_check=False, model=model, effort=effort)
+    assert result.returncode == 0, result.stderr
+    capture = tmp_path / "argv.txt"
+    for _ in range(100):
+        if capture.exists(): break
+        time.sleep(0.02)
+    assert [a for a in capture.read_text().splitlines() if a.startswith("model_reasoning_effort=")] == ([f'model_reasoning_effort="{expected}"'] if expected else [])
+    state = (tmp_path / "state" / f"{result.stdout.strip().splitlines()[-1]}.state").read_text().splitlines()
+    assert f"requested_effort={expected}" in state
 
 
 def test_cli_generated_prompt_requires_evidence_for_must(fake_bin: Path, tmp_path: Path):

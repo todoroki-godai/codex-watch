@@ -265,10 +265,12 @@ case "${CODEX_REVIEW_ALLOW_SKILLS:-}" in
   1|true|yes) SKILLS_SUPPRESSED=no ;;
   *)          SKILLS_SUPPRESSED=yes ;;
 esac
-# 確定したモデルを固定する。effort は指定がなければ Codex の設定に従う。
+# 確定したモデルを固定する。effort は Astra なら high、それ以外は Codex の設定に従う。
 # macOS 既定の bash 3.2 では空配列の "${a[@]}" が set -u で落ちるので +展開で渡す。
 CODEX_CLI_ARGS=()
-REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_REVIEW_EFFORT:-}")"
+DEFAULT_EFFORT=""
+[[ -n "$ASTRA_REASON" ]] && DEFAULT_EFFORT=high
+REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_REVIEW_EFFORT-$DEFAULT_EFFORT}")"
 CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")
 [[ "${#IMAGE_ARGS[@]}" -gt 0 ]] && CODEX_CLI_ARGS+=("${IMAGE_ARGS[@]}")

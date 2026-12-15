@@ -320,9 +320,11 @@ unset ORIGINAL_PATH
 # cdk の既定の置き場 ~/.cdk はサンドボックスで書けないため、書ける git の管理領域へ向ける。
 export CDK_HOME="${GIT_DIR_ABS:-$WORKDIR}/codex-cdk-home"
 
-# 確定したモデルを固定する。effort は未指定なら medium、空なら Codex の設定に従う。
+# 確定したモデルを固定する。effort は Astra なら high、それ以外は medium。空なら Codex の設定に従う。
 CODEX_CLI_ARGS=()
-REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_IMPL_EFFORT-medium}")"
+DEFAULT_EFFORT=medium
+[[ -n "$ASTRA_REASON" ]] && DEFAULT_EFFORT=high
+REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_IMPL_EFFORT-$DEFAULT_EFFORT}")"
 CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")
 CODEX_CLI_ARGS+=(-c "$CODEX_STANDARD_TIER")
