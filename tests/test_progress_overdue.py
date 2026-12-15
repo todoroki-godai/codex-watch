@@ -113,8 +113,9 @@ def launch(sandbox):
 def test_estimate_record(launch, body, override, expected):
     value, r = launch(body, override)
     assert value == expected
-    *warnings, model_notice = r.stderr.splitlines()
+    *warnings, model_notice, steer_notice = r.stderr.splitlines()
     assert model_notice.startswith('モデル: ')
+    assert steer_notice == 'この run は途中送信不可（exec を選んだため）'
     assert len(warnings) == (0 if expected else 1)
     if not expected:
         assert warnings[0].startswith('警告:')
