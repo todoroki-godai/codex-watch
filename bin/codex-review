@@ -274,7 +274,6 @@ CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ "${#IMAGE_ARGS[@]}" -gt 0 ]] && CODEX_CLI_ARGS+=("${IMAGE_ARGS[@]}")
 CODEX_CLI_ARGS+=(-c "$CODEX_STANDARD_TIER")
 
-restore_codex_standard_tier
 prepare_review_skills() {
   prepare_codex_launch_skills "$WORKDIR" "$SKILLS_SUPPRESSED" exec -C "$WORKDIR" -s read-only \
     ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} \
@@ -401,6 +400,7 @@ case "$GATE_TARGET" in
     ;;
 esac
 
+restore_codex_standard_tier
 nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
 CODEX_PID=$!
 

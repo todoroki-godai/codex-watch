@@ -327,7 +327,6 @@ CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")
 CODEX_CLI_ARGS+=(-c "$CODEX_STANDARD_TIER")
 
-restore_codex_standard_tier
 prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
   ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} \
   ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" -
@@ -392,6 +391,7 @@ run_codex() {
     resume_estimate="。$estimate_note"
   fi
   trap 'stopped=1; stop_codex_child' TERM
+  restore_codex_standard_tier
   { nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$REPORT_FILE" - \
       < <(printf '%s\n' \
         "迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」${overrun_report}、どうしても途中で区切るなら「未完了: 続きあり」にする。" \

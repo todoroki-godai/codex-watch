@@ -35,12 +35,10 @@ CODEX_STANDARD_TIER='service_tier="default"'
 restore_codex_standard_tier() {
   local config="${CODEX_HOME:-$HOME/.codex}/config.toml" backup
   if backup="$(python3 - "$config" 2>/dev/null <<'PY'
-import os
 from pathlib import Path
-import re
 import stat
 import sys
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile
 import tomllib
 
 path = Path(sys.argv[1]).resolve()
@@ -50,34 +48,35 @@ except FileNotFoundError:
     sys.exit(0)
 if not stat.S_ISREG(mode):
     sys.exit(1)
+def parse(data):
+    # Keep float spellings comparable, including nan.
+    return tomllib.loads(data.decode(), parse_float=lambda value: ("float", value))
+
 original = path.read_bytes()
-if tomllib.loads(original.decode()).get("service_tier") not in ("fast", "priority"):
+expected = parse(original)
+if expected.pop("service_tier", None) not in ("fast", "priority"):
     sys.exit(0)
 
-# Confirm the removed line was the root key, even if a multiline string looks like it.
-pattern = rb'(?m)^[ \t]*service_tier[ \t]*=[ \t]*"(fast|priority)"[ \t]*(?:#[^\r\n]*)?(?:\r?\n|\Z)'
-for match in re.finditer(pattern, original):
-    updated = original[:match.start()] + original[match.end():]
+lines = original.splitlines(keepends=True)
+for index in range(len(lines)):
+    updated = b"".join(lines[:index] + lines[index + 1:])
     try:
-        remaining = tomllib.loads(updated.decode())
+        if parse(updated) == expected:
+            break
     except tomllib.TOMLDecodeError:
         continue
-    if "service_tier" not in remaining:
-        break
 else:
     sys.exit(1)
-if not os.access(path, os.W_OK):
-    sys.exit(1)
 
-with TemporaryDirectory(prefix=".codex-config-", dir=path.parent) as directory:
-    staged = Path(directory) / path.name
-    staged.write_bytes(updated)
-    staged.chmod(stat.S_IMODE(mode))
-    with NamedTemporaryFile(prefix=path.name + ".bak.", dir=path.parent, delete=False) as backup:
-        backup.write(original)
-    if path.read_bytes() != original:
+with path.open("r+b") as config:
+    current = config.read()
+    if current != original:
         sys.exit(1)
-    staged.replace(path)
+    with NamedTemporaryFile(prefix=path.name + ".bak.", dir=path.parent, delete=False) as backup:
+        backup.write(current)
+    config.seek(0)
+    config.write(updated)
+    config.truncate()
 print(repr(backup.name))
 PY
 )"; then
