@@ -81,8 +81,9 @@ def fake_bin(tmp_path: Path) -> Path:
         + CONFIG_MODEL_RESPONSE_SH
         + "cat >/dev/null\n"
         "if [ -n \"$ARGV_CAPTURE_FILE\" ]; then\n"
-        "  : > \"$ARGV_CAPTURE_FILE\"\n"
-        "  for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$ARGV_CAPTURE_FILE\"; done\n"
+        "  : > \"$ARGV_CAPTURE_FILE.tmp\"\n"
+        "  for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$ARGV_CAPTURE_FILE.tmp\"; done\n"
+        "  mv \"$ARGV_CAPTURE_FILE.tmp\" \"$ARGV_CAPTURE_FILE\"\n"
         "fi\n"
         "exit 0\n",
     )
