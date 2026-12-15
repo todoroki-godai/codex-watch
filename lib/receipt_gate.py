@@ -38,6 +38,41 @@ def implementation_runs(state_dir, workdir):
             yield state_path, state
 
 
+
+def previous_terra_stop(state_dir, workdir):
+    from codex_dispatch_model import MODEL_ALIASES
+    from stop_ledger import classify
+
+    try:
+        runs = []
+        now = time.time()
+        for path, state in implementation_runs(state_dir, workdir):
+            try:
+                started = int(state['started_at'])
+            except (KeyError, ValueError, TypeError):
+                continue
+            if now - 86400 <= started <= now:
+                runs.append((started, path, state))
+        if not runs:
+            return False
+        _, path, state = max(runs, key=lambda run: (run[0], run[1]))
+        if state.get('requested_model') not in ('terra', MODEL_ALIASES['terra']):
+            return False
+        report = path.with_suffix('.report')
+        raw = report.with_suffix('.report.raw')
+        try:
+            stream = raw.open(encoding='utf-8')
+        except FileNotFoundError:
+            try:
+                stream = report.open(encoding='utf-8')
+            except FileNotFoundError:
+                return bool(classify(''))
+        with stream:
+            return bool(classify(next((line.rstrip('\r\n') for line in stream if line.strip()), '')))
+    except (OSError, UnicodeError, ValueError, RuntimeError):
+        return False
+
+
 def previous_overrun(state_dir, workdir):
     try:
         runs = list(implementation_runs(state_dir, workdir))

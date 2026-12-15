@@ -320,10 +320,15 @@ unset ORIGINAL_PATH
 # cdk の既定の置き場 ~/.cdk はサンドボックスで書けないため、書ける git の管理領域へ向ける。
 export CDK_HOME="${GIT_DIR_ABS:-$WORKDIR}/codex-cdk-home"
 
-# 確定したモデルを固定する。effort は Astra なら high、それ以外は medium。空なら Codex の設定に従う。
+# 確定したモデルを固定する。effort は Astra または直前に terra が停止した sol なら high。空なら Codex の設定に従う。
 CODEX_CLI_ARGS=()
 DEFAULT_EFFORT=medium
 [[ -n "$ASTRA_REASON" ]] && DEFAULT_EFFORT=high
+if [[ "$REQUESTED_MODEL" == gpt-6.2-sol && ! ${CODEX_IMPL_EFFORT+x} ]]; then
+  if PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import sys; from pathlib import Path; from receipt_gate import previous_terra_stop; sys.exit(not previous_terra_stop(Path(sys.argv[1]), sys.argv[2]))' "$STATE_DIR" "$WORKDIR"; then
+    DEFAULT_EFFORT=high
+  fi
+fi
 REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_IMPL_EFFORT-$DEFAULT_EFFORT}")"
 CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")

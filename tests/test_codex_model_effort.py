@@ -177,7 +177,7 @@ def _run_impl(
     elif modules_dir.exists():
         shutil.rmtree(modules_dir)
     prompt = tmp_path / "prompt.txt"
-    prompt.write_text("直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\ndummy prompt\n点検:\n- 突き合わせ: 確認済\n- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n")
+    prompt.write_text("前回の止まり: 見込みを見直した\n直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\ndummy prompt\n点検:\n- 突き合わせ: 確認済\n- 出所の付記: 確認済\n- 直し残しの検索: 確認済\n")
     state_dir = tmp_path / "state"
     state_dir.mkdir(exist_ok=True)
 
@@ -252,6 +252,61 @@ def test_impl_effort_defaults(fake_bin, tmp_path, monkeypatch, model, effort, ex
     _wait_for_file(capture)
     assert [a for a in capture.read_text().splitlines() if a.startswith("model_reasoning_effort=")] == ([f'model_reasoning_effort="{expected}"'] if expected else [])
     assert _state_dict(tmp_path / "state" / f"{result.stdout.strip().splitlines()[-1]}.state")["requested_effort"] == expected
+
+
+
+@pytest.mark.parametrize("previous,report,age,effort,expected", [
+    ("gpt-6.1-terra", "停止: 見込み超過", 60, None, "high"),
+    ("terra", "停止: 判断待ち", 60, None, "high"),
+    ("gpt-6.1-terra", "完了", 60, None, "medium"),
+    ("gpt-6.1-terra", "停止: 見込み超過", 90000, None, "medium"),
+    ("gpt-6.1-terra", "停止: 見込み超過", 60, "", ""),
+    ("gpt-6.1-terra", "停止: 見込み超過", 60, "low", "low"),
+    ("gpt-6.2-sol", "停止: 判断待ち", 60, None, "medium"),
+    ("gpt-6-luna", "停止: 判断待ち", 60, None, "medium"),
+    (None, "", 60, None, "medium"),
+    ("review", "停止: 判断待ち", 60, None, "medium"),
+    ("gpt-6.1-terra", "", 60, None, "high"),
+    ("gpt-6.1-terra", None, 60, None, "high"),
+])
+def test_impl_previous_stop_effort(fake_bin, tmp_path, previous, report, age, effort, expected):
+    import time
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    if previous:
+        review = "review_target=none:test\n" if previous == "review" else ""
+        (state_dir / "previous.state").write_text(
+            f"workdir={workdir}\nstarted_at={int(time.time()) - age}\n"
+            f"requested_model={previous}\n{review}")
+        if report is not None:
+            (state_dir / "previous.report").write_text(report)
+    result = _run_impl(fake_bin, tmp_path, argv_capture=tmp_path / "argv", header_file=None, effort_env=effort)
+    assert result.returncode == 0, result.stderr
+    state = _state_dict(state_dir / f"{result.stdout.strip().splitlines()[-1]}.state")
+    assert state["requested_effort"] == expected
+
+
+
+@pytest.mark.parametrize("newest,other_workdir", [("完了", False), ("停止: 判断待ち", True)])
+def test_impl_does_not_use_older_or_other_workdir_stop(fake_bin, tmp_path, newest, other_workdir):
+    import time
+
+    state_dir, workdir = tmp_path / "state", tmp_path / "workdir"
+    state_dir.mkdir()
+    workdir.mkdir()
+    now = int(time.time())
+    for name, started, directory, report in [
+        ("old", now - 20, workdir, "停止: 判断待ち" if not other_workdir else "完了"),
+        ("new", now - 10, tmp_path if other_workdir else workdir, newest),
+    ]:
+        (state_dir / f"{name}.state").write_text(f"workdir={directory}\nstarted_at={started}\nrequested_model=gpt-6.1-terra\n")
+        (state_dir / f"{name}.report").write_text(report)
+    result = _run_impl(fake_bin, tmp_path, argv_capture=tmp_path / "argv", header_file=None)
+    assert result.returncode == 0, result.stderr
+    assert _state_dict(state_dir / f"{result.stdout.strip().splitlines()[-1]}.state")["requested_effort"] == "medium"
 
 
 def test_impl_explicit_model_once(fake_bin: Path, tmp_path: Path):
