@@ -418,8 +418,10 @@ prepare_codex_launch_skills() {
 CODEX_APP_SERVER_PY="$(dirname "${BASH_SOURCE[0]}")/../lib/codex_app_server.py"
 
 codex_steer_hint() {
+  local run="$2" quote="'\''"
+  case "$run" in *[!a-zA-Z0-9_-]*) run="'${run//\'/$quote}'" ;; esac
   case "$1" in
-    app-server) printf "途中で送る: codex-watch send %q '<文>'\n" "$2" ;;
+    app-server) printf "途中で送る: codex-watch send %s '<文>'\n" "$run" ;;
     exec) printf '%s\n' 'この run は途中送信不可（exec を選んだため）' ;;
   esac
 }

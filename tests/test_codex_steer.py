@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import shlex
 import signal
 import socket
 import subprocess
@@ -109,7 +108,7 @@ def entry(sandbox):  # noqa: F811
         env["SCENARIO"] = scenario
         if transport is not None:
             env["CODEX_IMPL_TRANSPORT"] = transport
-        result = invoke("impl", tmp, prompt, "日本語 ［追記］" if scenario == "steer" else "impl")
+        result = invoke("impl", tmp, prompt, "日本語 '追記'" if scenario == "steer" else "impl")
         assert result.returncode == 0, result.stderr
         assert len(result.stdout.splitlines()) == 1
         run = result.stdout.strip()
@@ -195,7 +194,8 @@ def test_steer_and_stale(entry):
     text = '追記 "β" \\n\nnext'
     assert invoke("watch", "send", run, text).returncode == 0
     watch = watch_done(invoke, run, base)
-    assert shlex.split(hint) == ["途中で送る:", "codex-watch", "send", run, "<文>"]
+    command = 'codex-watch() { printf "%s\\n" "$@"; }; ' + hint.removeprefix("途中で送る: ")
+    assert subprocess.check_output(["bash", "-c", command], text=True).splitlines() == ["send", run, "<文>"]
     assert watch.count(hint) == 1 and "VERDICT:" in watch
     assert base.with_suffix(".report").read_text() == "完了\n" + text[::-1] + "\n"
     assert json.dumps(text) in calls.read_text().splitlines()
