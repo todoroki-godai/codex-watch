@@ -4,7 +4,6 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
-import re
 import signal
 import shutil
 import stat
@@ -42,7 +41,7 @@ def read_owned(path, mode=None):
 
 
 async def send(directory, run, text):
-    if not re.fullmatch(r"[0-9][a-zA-Z0-9_-]*", run) or not text.strip():
+    if Path(run).name != run or run in ("", ".", "..") or not run.isprintable() or not text.strip():
         raise Refused("run ID または本文が不正です")
     state = dict(line.split("=", 1) for line in read_owned(directory / (run + ".state")).splitlines()
                  if "=" in line)
