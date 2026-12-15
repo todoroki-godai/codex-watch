@@ -219,7 +219,7 @@ if status: sys.exit(37)
         state = tmp_path / 'state'
         env = {'PATH': os.environ['PATH']}
         env.update(PATH=f'{fake}:{env["PATH"]}', HOME=str(tmp_path / 'home'),
-                   CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
+                   CODEX_IMPL_TRANSPORT="exec", CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
                    TEST_WORK=str(work), TEST_GITDIR=gitdir, TEST_COMMON=common, TEST_MODE=mode,
                    TEST_CAPTURE=str(tmp_path / 'capture'), TEST_CALLS=str(tmp_path / 'calls'),
                    TEST_DOCS_PROBE=str(tmp_path / 'docs-probe'),

@@ -66,7 +66,7 @@ else:
                CODEX_HOME=str(original), CODEX_SUMMARY="#1", CODEX_WATCH_DIR=str(tmp_path / "state"),
                OPENAI_API_KEY="synthetic token", GH_TOKEN="synthetic token",
                CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1",
-               CODEX_MODEL_REASON="設計判断",
+               CODEX_IMPL_TRANSPORT="exec", CODEX_MODEL_REASON="設計判断",
                CODEX_SKILLS_FILTER="off", FAKE_GH_BODY=str(body),
                CODEX_REVIEW_ADAPTER=str(tmp_path / "no-adapter"),
                CODEX_REVIEW_KIND_LABEL="設計", REVIEW_TARGET="issue:example-org/example-repo#1",

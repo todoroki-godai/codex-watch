@@ -191,6 +191,7 @@ def _run_impl(
         env.pop(key, None)
     env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
     env["CODEX_WATCH_DIR"] = str(state_dir)
+    env["CODEX_IMPL_TRANSPORT"] = "exec"
     env["CODEX_IMPL_ALLOW_MAIN"] = "1"  # tmp_path は git repo ではないため
     if allow_missing_node_modules:
         env["CODEX_IMPL_ALLOW_MISSING_NODE_MODULES"] = "1"

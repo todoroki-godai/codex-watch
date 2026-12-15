@@ -161,7 +161,7 @@ def test_default_transport(entry):
     launch, invoke, calls = entry
     run, _, base = launch("overrun")
     watch_done(invoke, run, base)
-    expected = "exec"
+    expected = "app-server"
     assert f"transport={expected}" in base.with_suffix(".state").read_text().splitlines()
     assert calls.read_text().splitlines()[0] == expected
 
