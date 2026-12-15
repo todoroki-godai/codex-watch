@@ -71,6 +71,8 @@ CASES = [
      ('  :', f'  {HIT_SH}\n  if ! kill -0 "$PID" 2>/dev/null; then'), "test_watch_exit_race", 1),
     ("cancel-turn-future", PY, '            turn = await asyncio.shield(self.done)',
      f'            {HIT_PY}\n            turn = await self.done', "test_term", 1),
+    ("wrong-interrupt-target", PY, '            turn = connection.turn or connection.started',
+     f'            {HIT_PY}\n            turn = "foreign"', "test_term", 1),
     ("leave-address", PY, '                address.unlink(missing_ok=True)',
      f'                {HIT_PY}', "test_term", 1),
     ("default-drift", SH, DEFAULT, f'{HIT_SH}\n{OTHER}', "test_default_transport", 1),

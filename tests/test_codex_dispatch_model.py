@@ -114,7 +114,7 @@ def test_impl_state_tracks_outer_process_across_second_boundary(dispatch, tmp_pa
     bash_env = tmp_path / "bash-env"
     launch_time = tmp_path / "launch-time"
     # Advance the clock at the spawn boundary. Managed workers cannot run ps.
-    bash_env.write_text('''trap 'if [[ $BASH_COMMAND == run_codex\\ * ]]; then
+    bash_env.write_text('''trap 'if [[ $BASH_COMMAND == run_codex || $BASH_COMMAND == run_codex\\ * ]]; then
         before=$(date +%s)
         while [[ $(date +%s) == "$before" ]]; do sleep 0.01; done
         date +%s > "$WATCH_TEST_LAUNCH_TIME"

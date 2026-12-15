@@ -88,6 +88,9 @@ def fake():
                     emit(id=rid, result={"turnId": turn})
                     finish("未完了: 続きあり" if turn == "first" else "完了\n" + text[::-1])
                 continue
+            if method == "turn/interrupt":
+                assert params["threadId"] == thread and params["turnId"] == turn
+                calls.write("interrupted\n")
             emit(id=rid, result={})
 
 
@@ -234,7 +237,8 @@ def test_term(entry):
 
     wait_for(reaped)
     wait_for(lambda: "run_exit=143" in state.read_text().splitlines())
-    assert calls.read_text().splitlines().count("turn/interrupt") == 1
+    history = calls.read_text().splitlines()
+    assert history.count("turn/interrupt") == history.count("interrupted") == 1
     assert not address.exists() and not Path(target["socket"]).exists()
 
 
