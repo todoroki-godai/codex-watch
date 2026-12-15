@@ -400,7 +400,7 @@ case "$GATE_TARGET" in
     ;;
 esac
 
-restore_codex_standard_tier
+warn_codex_fast_tier
 nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
 CODEX_PID=$!
 

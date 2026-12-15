@@ -32,57 +32,18 @@
 CODEX_FRUGAL_PREFACE='依頼や適用規則が読むよう求める文書は節の指定がなくても必要な指示を確認し、全文確認の指示には従い、それ以外は作業に必要な箇所を rg -n と sed -n で読み、試験・ログの長い出力は書けるなら一時ファイルに保存して失敗行と必要な前後だけを読み、書けなければ出力を絞って直接確認し、いずれも終了コードと失敗箇所を確認し、独立した短い確認はまとめて呼ぶ。'
 CODEX_STANDARD_TIER='service_tier="default"'
 
-restore_codex_standard_tier() {
-  local config="${CODEX_HOME:-$HOME/.codex}/config.toml" backup
-  if backup="$(python3 - "$config" 2>/dev/null <<'PY'
-from pathlib import Path
-import stat
+warn_codex_fast_tier() {
+  local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  if python3 - "$config" 2>/dev/null <<'PYCODE'
 import sys
-from tempfile import NamedTemporaryFile
 import tomllib
 
-path = Path(sys.argv[1]).resolve()
-try:
-    mode = path.stat().st_mode
-except FileNotFoundError:
-    sys.exit(0)
-if not stat.S_ISREG(mode):
-    sys.exit(1)
-def parse(data):
-    # Keep float spellings comparable, including nan.
-    return tomllib.loads(data.decode(), parse_float=lambda value: ("float", value))
-
-original = path.read_bytes()
-expected = parse(original)
-if expected.pop("service_tier", None) not in ("fast", "priority"):
-    sys.exit(0)
-
-lines = original.splitlines(keepends=True)
-for index in range(len(lines)):
-    updated = b"".join(lines[:index] + lines[index + 1:])
-    try:
-        if parse(updated) == expected:
-            break
-    except tomllib.TOMLDecodeError:
-        continue
-else:
-    sys.exit(1)
-
-with path.open("r+b") as config:
-    current = config.read()
-    if current != original:
-        sys.exit(1)
-    with NamedTemporaryFile(prefix=path.name + ".bak.", dir=path.parent, delete=False) as backup:
-        backup.write(current)
-    config.seek(0)
-    config.write(updated)
-    config.truncate()
-print(repr(backup.name))
-PY
-)"; then
-    [[ -z "$backup" ]] || printf 'Codex の設定が速さ優先になっていたので普通に戻しました（控え: %s）\n' "$backup" >&2
-  else
-    printf '警告: Codex の設定を確認・復旧できません（%q）。通常速度を明示して続けます。\n' "$config" >&2
+with open(sys.argv[1], "rb") as config:
+    tier = tomllib.load(config).get("service_tier")
+sys.exit(0 if tier in ("fast", "priority") else 1)
+PYCODE
+  then
+    printf 'Codex の設定が速さ優先です（%s）。起動口からの作業は普通の速さで動きますが、Codex アプリは速さ優先のままです。設定の service_tier の行を消すと戻ります。\n' "$config" >&2
   fi
 }
 

@@ -195,28 +195,18 @@ def configs(child):
 
 
 @pytest.mark.parametrize("kind", ["impl", "review"])
-@pytest.mark.parametrize(("setting", "blocked"), [
-    pytest.param(b"service_tier = 'fast'\n", None, id="literal"),
-    pytest.param(b'\t"service_tier" = "priority" # desktop\r\n', None, id="quoted"),
-    pytest.param(b'', None, id="unchanged"),
-    pytest.param(b'service_tier = """\nfast"""\n', "multiline", id="multiline"),
-    pytest.param(b'service_tier="fast"\n', "readonly", id="readonly",
-                 marks=pytest.mark.skipif(os.geteuid() == 0, reason="root can write chmod 0400 files")),
+@pytest.mark.parametrize(("setting", "warn"), [
+    (b"service_tier = 'fast'\n", True),
+    (b'"service_tier" = "priority" # desktop\r\n', True),
+    (b'', False),
+    (b'[features]\nservice_tier = "fast"\n', False),
+    (b'profile = """\nservice_tier="fast"\n"""\n', False),
 ])
-def test_frugal_launch(launch, kind, setting, blocked):
+def test_frugal_launch(launch, kind, setting, warn):
     root, _, _, run, child = launch
-    kept = (b'# service_tier = "fast"\r\nratio = nan\r\nprofile = """\r\nservice_tier="fast"\r\n'
-            b'service_tier="fast" # """\r\n')
-    table = b'[features]\r\nservice_tier = "fast"\r\nlabel = "orig"'
     config = root / "custom-home/config.toml"
     config.parent.mkdir()
-    original = kept + setting + table
-    target = config.with_name("shared.toml")
-    target.write_bytes(original)
-    config.symlink_to(target.name)
-    if blocked == "readonly":
-        config.chmod(0o400)
-    before = target.stat()
+    config.write_bytes(setting)
     result = run(kind, CODEX_HOME=str(config.parent), CODEX_SKILLS_FILTER="off")
     observed = child(result)
     args = observed["argv"]
@@ -230,41 +220,27 @@ def test_frugal_launch(launch, kind, setting, blocked):
                    "書けなければ出力を絞って直接確認", "終了コードと失敗箇所"):
         assert phrase in lines[0]
     diagnostics = result.stderr if kind == "review" else (root / "state" / f"{result.stdout.strip()}.log").read_text()
-    after = target.stat()
-    assert config.is_symlink() and (after.st_ino, after.st_mode) == (before.st_ino, before.st_mode)
-    backups = list(config.parent.glob("shared.toml.bak.*"))
-    repaired = bool(setting) and not blocked
-    expected = kept + table if repaired else original
+    assert ("Codex の設定が速さ優先です" in diagnostics) == warn
+    if warn:
+        assert str(config) in diagnostics
     actual = config.read_bytes()
-    assert (len(actual), hashlib.sha256(actual).digest()) == (len(expected), hashlib.sha256(expected).digest())
-    assert len(backups) == int(repaired)
-    if repaired:
-        saved = backups[0].read_bytes()
-        assert (len(saved), hashlib.sha256(saved).digest()) == (len(original), hashlib.sha256(original).digest())
-        assert str(backups[0]) in diagnostics and "普通に戻しました" in diagnostics
-    if blocked:
-        assert "Codex の設定を確認・復旧できません" in diagnostics
+    assert (len(actual), hashlib.sha256(actual).digest()) == (len(setting), hashlib.sha256(setting).digest())
 
 
-def test_frugal_preserves_save_before_reread(tmp_path, monkeypatch):
-    source = (ROOT / "bin/_codex_common.sh").read_text().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+def test_frugal_unreadable_or_invalid_config(tmp_path):
     config = tmp_path / "config.toml"
-    original = b'service_tier = "fast"\n'
-    concurrent = original + b'label = "new"\n'
-    config.write_bytes(original)
-    open_file = Path.open
-
-    def open_after_save(path, mode="r", *args, **kwargs):
-        if path == config and mode == "r+b":
-            config.write_bytes(concurrent)
-        return open_file(path, mode, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "open", open_after_save)
-    monkeypatch.setattr(sys, "argv", ["restore", str(config)])
-    with pytest.raises(SystemExit) as result:
-        exec(compile(source, "restore_codex_standard_tier", "exec"), {})
-    assert result.value.code == 1
-    assert config.read_bytes() == concurrent and not list(tmp_path.glob("*.bak.*"))
+    for data in (b'service_tier = [broken\n', None):
+        if data is not None:
+            config.write_bytes(data)
+        else:
+            config.unlink()
+        result = subprocess.run(["bash", "-c", 'source "$1"; warn_codex_fast_tier; echo continued',
+                                 "bash", str(ROOT / "bin/_codex_common.sh")],
+                                env={**os.environ, "CODEX_HOME": str(tmp_path)},
+                                text=True, capture_output=True, check=True)
+        assert result.stdout == "continued\n" and result.stderr == ""
+        if data is not None:
+            assert config.read_bytes() == data
 
 
 @pytest.mark.parametrize("kind", ["impl", "review"])
@@ -962,7 +938,7 @@ def test_autoverify_config_change_is_transient(launch, kind):
     plan_probe(root, [("developer", skills_message(("agent-browser", kept)))],
                reinstall_system=True, change_config=True)
     observed = check_launch(root, run(kind, "new-version"), child, "skipped:autoverify_transient", 1)
-    assert observed["config_at_launch"] == "[skills]\n# changed\n"
+    assert observed["config_at_launch"] == 'service_tier = "fast"\n[skills]\n# changed\n'
     assert "FilterError:" in json.loads(version_file(root).read_text())["last_reason"]
 
 

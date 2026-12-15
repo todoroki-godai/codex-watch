@@ -53,12 +53,11 @@
 
 両起動口の `codex exec` に毎回 `-c 'service_tier="default"'` を渡す（resume を含む）。アプリの `/fast` が設定を再書込みしても起動時の指定で普通を選ぶ。0.177.4 の[スキーマ](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json#L9619-L9622)は `default` を指定可能とし、[定義](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/config_types.rs#L546-L550)は明示的な通常速度とする。[`-c`](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/utils/cli/src/config_override.rs#L1-L8) は同版の CLI の設定上書き機能。既存の起動口試験で両起動口・resume の引数と、設定側が fast の場合にも上書きされることを確認し、指定を外す変異で赤になることを確かめる。7段は CLI 標準の④。
 
-### 速さ優先の設定を起動前に戻す
+### 速さ優先の設定を起動前に知らせる
 
-実装・レビューの本起動と自動 resume の直前に `$CODEX_HOME/config.toml`、無指定なら `~/.codex/config.toml` を確認する。TOML を1行ずつ外して読み直し、最上位の `service_tier`（`fast` または `priority`）だけが消える行を探す。書き戻す直前に読み直したバイト列を控えに保存し、リンク先を含め同じファイルへ書き戻す。復旧には既存の Python の標準ライブラリを使う（③）。
-書き戻し直前に設定の変更を検知すると復旧を見送る。比較から書き込みまでの間に入る保存は防げない。
+実装・レビューの本起動と自動 resume の直前に `$CODEX_HOME/config.toml`、無指定なら `~/.codex/config.toml` を標準ライブラリで読み、最上位の `service_tier` が `fast` または `priority` なら標準エラーに知らせる。読めない・壊れた設定では知らせず続け、設定は変更しない。自動 resume の標準エラーは既存の実行ログに記録する。
 
-復旧したときは控えのパスを標準エラーに1行で知らせる。読み書きに失敗したときは警告を1行出し、CLI の通常速度の指定で続ける。自動 resume の標準エラーは既存の実行ログに記録する。
+設定の書き換えで2回続けて重い指摘が出たため、本人が通知だけへの縮小を選んだ。
 
 ## 導入後の判定と再現
 

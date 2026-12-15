@@ -593,8 +593,8 @@ def test_resume_same_session_and_outer_pid(launch, tmp_path):
     try:
         assert await_condition(lambda: calls.exists() and len(calls.read_text().splitlines()) == 2)
         home = launch[2]
-        assert (home / '.codex/config.toml').read_bytes() == b'# changed after launch\n'
-        assert '普通に戻しました' in state.with_suffix('.log').read_text()
+        assert (home / '.codex/config.toml').read_bytes() == b'service_tier="fast"\n# changed after launch\n'
+        assert 'Codex の設定が速さ優先です' in state.with_suffix('.log').read_text()
         (first_parent, first_args), (resume_parent, resume_args) = map(json.loads, calls.read_text().splitlines())
         marks = read_run_state(state)
         pid = int(marks['pid'])

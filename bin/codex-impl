@@ -391,7 +391,7 @@ run_codex() {
     resume_estimate="。$estimate_note"
   fi
   trap 'stopped=1; stop_codex_child' TERM
-  restore_codex_standard_tier
+  warn_codex_fast_tier
   { nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$REPORT_FILE" - \
       < <(printf '%s\n' \
         "迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」${overrun_report}、どうしても途中で区切るなら「未完了: 続きあり」にする。" \
@@ -417,7 +417,7 @@ run_codex() {
     (( ! stopped )) || break
     cp "$REPORT_FILE" "$REPORT_FILE.$((count + 1))" || break
     count=$((count + 1))
-    restore_codex_standard_tier
+    warn_codex_fast_tier
     nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$next_report" resume -- "$session_id" \
       "前回の報告で「未完了」と区切った作業の続き。目的を満たすまで続ける。止まってよいのは${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけで、その場合は1行目を「停止: <理由>」にする${resume_estimate}" &
     wait_for_codex_child "$!"
