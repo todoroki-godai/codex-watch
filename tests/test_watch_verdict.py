@@ -48,7 +48,10 @@ def watch(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
         assert result.stderr == ""
         assert sum(line.startswith("EXIT:") for line in result.stdout.splitlines()) == 1
-        assert len(result.stdout.rstrip("\n").split("\n")) == (2 if tokens else 1), result.stdout
+        lines = result.stdout.rstrip("\n").split("\n")
+        if mode == "workspace-write":
+            assert lines.pop(0) == "この run は途中送信不可（exec を選んだため）"
+        assert len(lines) == (2 if tokens else 1), result.stdout
         # The report remains directly readable; validation never discards it.
         assert report.read_bytes()
         return result.stdout, report
