@@ -338,7 +338,7 @@ prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
   ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} \
   ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" -
 
-printf 'モデル: %s（判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または sol 停止時を CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
+printf 'モデル: %s（判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
 # 初回と続きで同じモデル・権限・環境を使う。-C は exec 側の引数。
 CODEX_EXEC_ARGS=(-C "$WORKDIR" "${SANDBOX_ARGS[@]}" "${CODEX_CLI_ARGS[@]}" ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"})
 HASH_TEMPLATE="$SCRIPT_DIR/../templates/hash-check.md"

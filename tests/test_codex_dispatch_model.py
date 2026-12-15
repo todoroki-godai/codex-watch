@@ -98,7 +98,7 @@ def check_dispatch(result, path, launcher, model, reason=None):
     option = f"CODEX_{launcher.upper()}_MODEL"
     guidance = ("普段の設計・相談は sol、調べものは terra、" if launcher == "review" else
                 "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、")
-    guidance += f"astra は本人の指示または sol 停止時を {option} で指定"
+    guidance += f"astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に {option} で指定"
     assert model_lines == [f"モデル: {model}（{guidance}）"]
     return state
 
@@ -153,8 +153,8 @@ def test_missing_model_rejected_without_codex(dispatch, tmp_path, launcher, mode
     check_rejected(result, tmp_path)
     assert "拒否: モデルの指定がありません" in result.stderr
     assert option in result.stderr
-    guidance = ("普段の設計・相談は sol、調べものは terra、astra は本人の指示または sol 停止時に使用してください。" if launcher == "review" else
-                "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または sol 停止時に使用してください。")
+    guidance = ("普段の設計・相談は sol、調べものは terra、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。" if launcher == "review" else
+                "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。")
     assert guidance in result.stderr
     assert not (tmp_path / "probe").exists()
 

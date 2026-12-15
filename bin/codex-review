@@ -344,7 +344,7 @@ if [[ "$CHECK_REVIEW_SKILLS" == yes ]] && ! prepare_review_skills; then
   rm -f -- "$EFFECTIVE_PROMPT" ${RESERVATION_FILE:+"$RESERVATION_FILE"}
   exit 2
 fi
-printf 'モデル: %s（普段の設計・相談は sol、調べものは terra、astra は本人の指示または sol 停止時を CODEX_REVIEW_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
+printf 'モデル: %s（普段の設計・相談は sol、調べものは terra、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に CODEX_REVIEW_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
 
 # 実効値（実際に起動された model / effort）はここでは解決しない・待たない。
 # state には要求値（requested_*）だけを即時に書き、run id を待たせず返す。

@@ -28,10 +28,10 @@ def astra_reason(model, raw, workdir):
                 return reason
             if prefix == "sol停止":
                 from receipt_gate import previous_model_stop
-                state_dir = Path(os.environ.get("CODEX_WATCH_DIR", str(Path.home() / ".codex-watch")))
+                state_dir = Path(os.environ.get("CODEX_WATCH_DIR") or Path.home() / ".codex-watch")
                 if previous_model_stop(state_dir, workdir, "sol"):
                     return reason
-    raise ValueError("Astra には CODEX_ASTRA_REASON に『本人:原文』または『sol停止:根拠』を1行で指定してください。sol停止は直前の実装を確認します")
+    raise ValueError("Astra には CODEX_ASTRA_REASON に『本人:原文』または『sol停止:根拠』を1行で指定してください。sol停止は同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に限ります")
 
 
 def model_reason(model, raw):
@@ -51,9 +51,9 @@ def main():
     if not model.strip():
         print(f"拒否: モデルの指定がありません。{model_option} を付けて起動し直してください。", file=sys.stderr)
         if model_option == "CODEX_REVIEW_MODEL":
-            print("普段の設計・相談は sol、調べものは terra、astra は本人の指示または sol 停止時に使用してください。", file=sys.stderr)
+            print("普段の設計・相談は sol、調べものは terra、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。", file=sys.stderr)
         else:
-            print("判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または sol 停止時に使用してください。", file=sys.stderr)
+            print("判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。", file=sys.stderr)
         return 2
     if not valid_model(model):
         print(f"拒否: {model_option} には有効なモデル名を1行で指定してください。", file=sys.stderr)

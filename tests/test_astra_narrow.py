@@ -57,3 +57,18 @@ def test_sol_stop_evidence(dispatch, tmp_path, launcher, case, accepted):
         check_dispatch(result, tmp_path, launcher, 'gpt-6.3-astra', reason)
     else:
         check_rejected(result, tmp_path, prior=prior)
+
+
+def test_empty_watch_dir_uses_home(monkeypatch, tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+    from codex_dispatch_model import astra_reason
+
+    state = tmp_path / '.codex-watch'
+    state.mkdir()
+    (state / 'previous.state').write_text(f'workdir={tmp_path}\nstarted_at={int(time.time())}\npid=2147483647\nrequested_model=sol\n')
+    (state / 'previous.report').write_text('停止: 判断待ち\n')
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('CODEX_WATCH_DIR', '')
+    assert astra_reason('gpt-6.3-astra', 'sol停止:判断待ち', tmp_path) == 'sol停止:判断待ち'
