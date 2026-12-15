@@ -1,0 +1,11 @@
+--- a/bin/codex-impl
++++ b/bin/codex-impl
+@@ -32,7 +32,7 @@
+ WORKDIR="${1:?worktree の絶対パスを指定してください}"
+ PROMPT_FILE="${2:?プロンプトファイルのパスを指定してください}"
+ LABEL="${3:-impl}"
+-TRANSPORT="${CODEX_IMPL_TRANSPORT-exec}"
++TRANSPORT="${CODEX_IMPL_TRANSPORT-app-server}"
+ case "$TRANSPORT" in
+   exec|app-server) ;;
+   *) echo 'CODEX_IMPL_TRANSPORT: exec または app-server を指定してください' >&2; exit 2 ;;
