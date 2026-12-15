@@ -80,3 +80,11 @@ def test_empty_final_report_with_progress_log(tmp_path):
     assert result.returncode == 0
     assert (tmp_path / 'progress.report').read_text().strip()
     assert rows(tmp_path)[0][4] == '報告なし'
+    assert (tmp_path / 'progress.report.raw').read_text() == ''
+    import sys
+    import time
+    sys.path.insert(0, str(ROOT / 'lib'))
+    from receipt_gate import previous_terra_stop
+    state = tmp_path / 'progress.state'
+    state.write_text(state.read_text() + f'workdir={tmp_path}\nstarted_at={int(time.time()) - 1}\n')
+    assert previous_terra_stop(tmp_path, tmp_path)

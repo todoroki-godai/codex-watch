@@ -280,7 +280,7 @@ def test_impl_previous_stop_effort(fake_bin, tmp_path, previous, report, age, ef
         review = "review_target=none:test\n" if previous == "review" else ""
         (state_dir / "previous.state").write_text(
             f"workdir={workdir}\nstarted_at={int(time.time()) - age}\n"
-            f"requested_model={previous}\n{review}")
+            f"requested_model={previous}\npid=2147483647\n{review}")
         if report is not None:
             (state_dir / "previous.report").write_text(report)
     result = _run_impl(fake_bin, tmp_path, argv_capture=tmp_path / "argv", header_file=None, effort_env=effort)
@@ -302,7 +302,7 @@ def test_impl_does_not_use_older_or_other_workdir_stop(fake_bin, tmp_path, newes
         ("old", now - 20, workdir, "停止: 判断待ち" if not other_workdir else "完了"),
         ("new", now - 10, tmp_path if other_workdir else workdir, newest),
     ]:
-        (state_dir / f"{name}.state").write_text(f"workdir={directory}\nstarted_at={started}\nrequested_model=gpt-6.1-terra\n")
+        (state_dir / f"{name}.state").write_text(f"workdir={directory}\nstarted_at={started}\nrequested_model=gpt-6.1-terra\npid=2147483647\n")
         (state_dir / f"{name}.report").write_text(report)
     result = _run_impl(fake_bin, tmp_path, argv_capture=tmp_path / "argv", header_file=None)
     assert result.returncode == 0, result.stderr
@@ -677,3 +677,28 @@ def test_status_shows_requested_and_effective(fake_bin: Path, tmp_path: Path):
     assert "cli_log" in status_result.stdout
     # [Must]1 の受け: 「実効値」という言い切りの語は表示に出さない
     assert "実効値" not in status_result.stdout
+
+@pytest.mark.parametrize('scenario,expected', [('running', 'medium'), ('tie', 'medium'), ('tie_stopped', 'medium'), ('badpath', 'high'), ('review', 'high')])
+def test_previous_implementation_edge_cases(fake_bin, tmp_path, scenario, expected):
+    import time
+
+    state_dir, workdir = tmp_path / 'state', tmp_path / 'workdir'
+    state_dir.mkdir()
+    workdir.mkdir()
+    now = int(time.time()) - 10
+    def state(name, started, directory, pid, model='terra', extra=''):
+        (state_dir / f'{name}.state').write_text(f'workdir={directory}\nstarted_at={started}\npid={pid}\nrequested_model={model}\n{extra}')
+    state('z-old', now, workdir, os.getpid() if scenario == 'running' else 2147483647)
+    if scenario != 'running':
+        (state_dir / 'z-old.report').write_text('停止: 判断待ち')
+    if scenario in ('tie', 'tie_stopped'):
+        state('a-new', now, workdir, 2147483647, model='terra' if scenario == 'tie_stopped' else 'sol')
+        (state_dir / 'a-new.report').write_text('停止: 判断待ち')
+    if scenario == 'badpath':
+        state('bad', now + 1, str(tmp_path) + '/\0', 2147483647)
+    if scenario == 'review':
+        state('review', now + 1, workdir, 2147483647, model='gpt-6.1-terra', extra='review_target=none:test\n')
+        (state_dir / 'review.report').write_text('完了')
+    result = _run_impl(fake_bin, tmp_path, argv_capture=tmp_path / 'argv', header_file=None)
+    assert result.returncode == 0, result.stderr
+    assert _state_dict(state_dir / f'{result.stdout.strip().splitlines()[-1]}.state')['requested_effort'] == expected

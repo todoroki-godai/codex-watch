@@ -57,7 +57,7 @@ _report_rebuild_has_valid_verdict() {
 # - -o の出力（report）が非空かつ1行目が判定行として妥当 → 何もしない（従来どおり優先。
 #   逐次出力に従わなかった回や、たまたま1セクションで完結した回を壊さないため）
 # - それ以外（report が空、または1行目が判定行でない） → log から結合を試みる
-#   - 結合結果が得られ、かつ元の report に内容があった場合は "<report>.raw" として温存する
+#   - 結合結果が得られ、かつ元の report が存在した場合は "<report>.raw" として温存する
 #     （結合結果と -o の出力が食い違っても、どちらも捨てない）
 #   - 結合結果が得られなければ、report には一切手を触れない（空のまま＝失敗を隠さない）
 rebuild_report_if_needed() {
@@ -84,8 +84,8 @@ rebuild_report_if_needed() {
   combined="$(_report_rebuild_extract_sections "$log" "$mode")" || return 1
   [[ -n "$combined" ]] || return 1
 
-  if [[ -s "$report" ]]; then
-    # 既存の (壊れた/部分的な) report を捨てずに退避する。上書きループでも直前の raw を
+  if [[ -e "$report" ]]; then
+    # 既存の (空/壊れた/部分的な) report を捨てずに退避する。上書きループでも直前の raw を
     # 消さないよう、raw が無いときだけ作る（rebuild を複数回呼んでも直近の rebuild 前の
     # -o 出力を保持し続ける）。
     [[ -e "${report}.raw" ]] || cp "$report" "${report}.raw"

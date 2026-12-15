@@ -32,9 +32,10 @@ def implementation_runs(state_dir, workdir):
 
         try:
             state = read_state_file(state_path, strict=True)
+            matches = state.get('workdir') and Path(state['workdir']).resolve() == workdir
         except (OSError, UnicodeError, ValueError, RuntimeError):
             continue
-        if 'review_target' not in state and state.get('workdir') and Path(state['workdir']).resolve() == workdir:
+        if 'review_target' not in state and matches:
             yield state_path, state
 
 
@@ -44,7 +45,8 @@ def previous_terra_stop(state_dir, workdir):
     from stop_ledger import classify
 
     try:
-        runs = []
+        latest = None
+        tied = False
         now = time.time()
         for path, state in implementation_runs(state_dir, workdir):
             try:
@@ -52,11 +54,23 @@ def previous_terra_stop(state_dir, workdir):
             except (KeyError, ValueError, TypeError):
                 continue
             if now - 86400 <= started <= now:
-                runs.append((started, path, state))
-        if not runs:
+                if latest is None or started > latest[0]:
+                    latest, tied = (started, path, state), False
+                elif started == latest[0]:
+                    tied = True
+        if latest is None or tied:
             return False
-        _, path, state = max(runs, key=lambda run: (run[0], run[1]))
+        _, path, state = latest
         if state.get('requested_model') not in ('terra', MODEL_ALIASES['terra']):
+            return False
+        pid = int(state['pid'])
+        if pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            pass
+        else:
             return False
         report = path.with_suffix('.report')
         raw = report.with_suffix('.report.raw')
@@ -69,7 +83,7 @@ def previous_terra_stop(state_dir, workdir):
                 return bool(classify(''))
         with stream:
             return bool(classify(next((line.rstrip('\r\n') for line in stream if line.strip()), '')))
-    except (OSError, UnicodeError, ValueError, RuntimeError):
+    except (OSError, UnicodeError, ValueError, KeyError, RuntimeError):
         return False
 
 
