@@ -825,10 +825,14 @@ def listed_skills(path):
     return None
 
 
-def run_probe(executable, work, override):
+def run_probe(executable, work, override, transport="exec"):
     command = [executable, "exec", "-C", work, "-s", "read-only", "-m", "gpt-6.1-terra",
                "-c", 'model_reasoning_effort="low"', "-c", 'service_tier="default"',
                "-c", override, "-"]
+    if transport == "app-server":
+        command = [sys.executable, str(Path(__file__).with_name("codex_app_server.py")),
+                   "run", executable, work, "", "", "", "", "probe", "gpt-6.1-terra",
+                   *command[command.index("-c"):-1]]
     check_arg_size(command)
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors="replace",
@@ -872,9 +876,11 @@ def final_version_state(state):
     return state.get("transient", 0) < 3 or time.time() - state.get("failed_at", 0) < 86400
 
 
-def autoverify(executable, version, work, prepare, memories):
+def autoverify(executable, version, work, prepare, memories, transport="exec"):
     """Return the version status and reuse the exact args from a successful probe."""
     path = Path(os.environ.get("CODEX_WATCH_DIR") or Path.home() / ".codex-watch") / "cli-versions"
+    if transport == "app-server":
+        path /= transport
     state_file = path / f"{version}.json"
     try:
         state = read_version_state(state_file)
@@ -904,7 +910,7 @@ def autoverify(executable, version, work, prepare, memories):
                     siblings = plan.scan.siblings(reinstall) if reinstall else None
                     system_contents = plan.scan.system_contents(reinstall) if reinstall else None
                     plan.scan.unchanged()
-                    _, probe_run = run_probe(executable, work, plan.override)
+                    _, probe_run = run_probe(executable, work, plan.override, transport)
                     rollout = find_rollout(codex_sessions(), probe_run)
                     detail = "記録なし" if rollout is None else "節なし"
                     observed = listed_skills(rollout)
@@ -944,7 +950,8 @@ def main():
     requested = requested_names(os.environ.get("CODEX_SKILLS_ALLOW", ""))
     check_review = suppressed == "yes" and bool(requested)
     executable, version = select_codex()
-    version_supported = version == CLI_VERSION
+    transport = "app-server" if argv[:1] == ["app-server"] else "exec"
+    version_supported = version == CLI_VERSION and transport == "exec"
 
     def prepare(memory_mode, filter_supported):
         try:
@@ -967,7 +974,7 @@ def main():
     elif version and os.environ.get("CODEX_SKILLS_AUTOVERIFY") != "off":
         if check_review:
             check_review_additions(prepare)
-        verification, plan = autoverify(executable, version, work, prepare, memories)
+        verification, plan = autoverify(executable, version, work, prepare, memories, transport)
         if verification == "verified":
             try:
                 if plan is None:

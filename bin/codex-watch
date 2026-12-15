@@ -26,7 +26,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_codex_common.sh"
 
 set -euo pipefail
 
+STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
 case "${1:-}" in
+  send)
+    [[ $# == 3 ]] || { echo "使い方: codex-watch send <run> '<文>'" >&2; exit 2; }
+    exec python3 "$CODEX_APP_SERVER_PY" send "$STATE_DIR" "$2" "$3" ;;
   ack|pending|started) exec "${CODEX_WATCH_GUARD:-$HOME/.claude/hooks/codex-watch-guard.py}" "$@" ;;
 esac
 
@@ -34,9 +38,12 @@ RUN_ID="${1:?run id を指定してください}"
 STALL_SEC="${2:-${CODEX_WATCH_STALL_SEC:-180}}"
 MAX_SEC="${3:-3600}"
 
-STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
 STATE_FILE="$STATE_DIR/$RUN_ID.state"
 [[ -f "$STATE_FILE" ]] || { echo "ERROR: そのrun idの記録がありません: $RUN_ID"; exit 1; }
+
+TRANSPORT=$(sed -n 's/^transport=//p' "$STATE_FILE")
+if [[ -z "$TRANSPORT" ]] && grep -qx 'mode=workspace-write' "$STATE_FILE"; then TRANSPORT=exec; fi
+codex_steer_hint "$TRANSPORT" "$RUN_ID"
 
 ESTIMATE_MIN=$(sed -n 's/^estimate_min=//p' "$STATE_FILE")
 STARTED_AT=$(sed -n 's/^started_at=//p' "$STATE_FILE")
@@ -50,7 +57,6 @@ mtime_of() { stat -f '%m' "$1" 2>/dev/null || echo 0; }
 
 # フィルタ遮断時にログへ出る固定文言（OpenAI側）。実測1件のみに基づく部分一致で、
 # 文言が変われば素通りする（網羅ではない）。
-FILTER_PATTERN='This content was flagged for possible cybersecurity risk'
 # 部分結果の抽出コマンド（'codex' role のメッセージ区間だけを拾い、hook ノイズを除く）。
 # 実測: rev325impl-20260826-120028-98072.log で3セクションの分析経過が回収できた。
 extract_partial_cmd() {
@@ -77,7 +83,7 @@ while :; do
   # FILTERED は VERDICT より先に判定する。'tokens used' はフィルタ遮断時にも出力されるため
   # （実測: 上記ログ）、先に検出して verdict_reported を立て、偽陽性の VERDICT を抑止する。
   if [[ -f "$LOG" ]] && [[ "$filtered_reported" -eq 0 ]]; then
-    if grep -qF "$FILTER_PATTERN" "$LOG" 2>/dev/null; then
+    if grep -qF "$CODEX_FILTER_PATTERN" "$LOG" 2>/dev/null; then
       echo "FILTERED: $RUN_ID OpenAI側のセキュリティフィルタで遮断されました。分析は完了していた可能性が高い（-o の report は空になる設計上の制約）。部分結果の抽出: $(extract_partial_cmd "$LOG")"
       filtered_reported=1
       verdict_reported=1
@@ -85,7 +91,8 @@ while :; do
   fi
 
   if [[ -f "$LOG" ]] && [[ "$verdict_reported" -eq 0 ]]; then
-    if [[ "$(grep -c '^tokens used$' "$LOG" || true)" -gt 0 ]] && verdict_ready; then
+    if { [[ "$TRANSPORT" == app-server ]] && grep -qx 'run_exit=0' "$STATE_FILE" && [[ -s "$REPORT" ]]; } ||
+       { [[ "$TRANSPORT" != app-server ]] && [[ "$(grep -c '^tokens used$' "$LOG" || true)" -gt 0 ]] && verdict_ready; }; then
       echo "VERDICT: $RUN_ID 判定行が出ました（codex-status $RUN_ID で本文を確認）"
       verdict_reported=1
     fi
@@ -107,7 +114,7 @@ while :; do
     # （元の -o 出力は "$REPORT.raw" に温存。rebuild できなければ何もしない＝空のまま）。
     REPORT_EMPTY=0
     [[ -s "$REPORT" ]] || REPORT_EMPTY=1
-    rebuild_report_if_needed "$LOG" "$REPORT" || true
+    [[ "$TRANSPORT" == app-server ]] || rebuild_report_if_needed "$LOG" "$REPORT" || true
     # 再構築後、頭が直接読む本文を検査する。終了通知1通の中に理由を添える。
     # Python自体が起動できない場合も既存の終了通知と報告は残す（fail-open）。
     VERDICT_NOTICE=""
@@ -125,11 +132,15 @@ while :; do
     # されることがあるが（フィルタ遮断ログにも 'codex' role の途中経過は残るため）、
     # それは「完了した分析」ではないので、通常の「報告あり」より遮断済みである旨を優先して出す。
     if [[ "$filtered_reported" -eq 1 ]]; then
-      if [[ -s "$REPORT" ]]; then
+      if [[ "$TRANSPORT" == app-server ]]; then
+        echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み${MODEL_SUFFIX}"
+      elif [[ -s "$REPORT" ]]; then
         echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み（部分結果をreportへ復元: $(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）。全文は $(extract_partial_cmd "$LOG")${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"
       else
         echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み（report空は想定内）。部分結果の抽出: $(extract_partial_cmd "$LOG")${MODEL_SUFFIX}"
       fi
+    elif [[ "$TRANSPORT" == app-server ]] && ! grep -qx 'run_exit=0' "$STATE_FILE"; then
+      echo "EXIT: $RUN_ID 異常終了（codex-status $RUN_ID で確定済みの報告とログを確認）${MODEL_SUFFIX}"
     elif [[ -s "$REPORT" ]]; then
       echo "EXIT: $RUN_ID プロセス終了・報告あり（$(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"
     else

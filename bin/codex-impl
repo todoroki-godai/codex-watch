@@ -32,6 +32,11 @@ unset CODEX_ASTRA_REASON CODEX_MODEL_REASON
 WORKDIR="${1:?worktree の絶対パスを指定してください}"
 PROMPT_FILE="${2:?プロンプトファイルのパスを指定してください}"
 LABEL="${3:-impl}"
+TRANSPORT="${CODEX_IMPL_TRANSPORT-exec}"
+case "$TRANSPORT" in
+  exec|app-server) ;;
+  *) echo 'CODEX_IMPL_TRANSPORT: exec または app-server を指定してください' >&2; exit 2 ;;
+esac
 
 [[ "$WORKDIR" = /* ]] || { echo "作業先は絶対パスで指定してください: $WORKDIR" >&2; exit 2; }
 [[ -d "$WORKDIR" ]] || { echo "作業先がありません: $WORKDIR" >&2; exit 2; }
@@ -330,13 +335,18 @@ if [[ "$REQUESTED_MODEL" == gpt-6.2-sol && ! ${CODEX_IMPL_EFFORT+x} ]]; then
   fi
 fi
 REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_IMPL_EFFORT-$DEFAULT_EFFORT}")"
-CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
+[[ "$TRANSPORT" == app-server ]] || CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")
 CODEX_CLI_ARGS+=(-c "$CODEX_STANDARD_TIER")
 
-prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
-  ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} \
-  ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" -
+if [[ "$TRANSPORT" == app-server ]]; then
+  prepare_codex_launch_skills "$WORKDIR" no app-server "${SANDBOX_ARGS[@]}" "${CODEX_CLI_ARGS[@]}" \
+    ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"}
+else
+  prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
+    ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} \
+    ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" -
+fi
 
 printf 'モデル: %s（判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
 # 初回と続きで同じモデル・権限・環境を使う。-C は exec 側の引数。
@@ -364,6 +374,25 @@ if sys.argv[3] == '0':
         stream.write(f'first_stop_kind={kind or ""}\n')
 sys.exit(text.partition('\n')[0].strip() != '未完了: 続きあり')
 PYCONTINUE
+}
+
+app_turn() {
+  exec nohup python3 "$CODEX_APP_SERVER_PY" run "$CODEX_LAUNCH_EXECUTABLE" "$WORKDIR" \
+    "$1" "$2" "$STATE_DIR" "$RUN_ID" "$(sed -n 's/^cli_version=//p' "$STATE_FILE")" \
+    "$REQUESTED_MODEL" "${SANDBOX_ARGS[@]}" "${CODEX_CLI_ARGS[@]}" ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"}
+}
+
+launch_turn() {
+  local report="$1" session="$2"
+  shift 2
+  if [[ "$TRANSPORT" == app-server ]]; then
+    [[ -z "$session" ]] || app_turn "$report" "$session" < <(printf '%s\n' "$1")
+    app_turn "$report" ''
+  elif [[ -n "$session" ]]; then
+    exec nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$report" resume -- "$session" "$1"
+  else
+    exec nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$report" -
+  fi
 }
 
 stop_codex_child() {
@@ -399,7 +428,9 @@ run_codex() {
   fi
   trap 'stopped=1; stop_codex_child' TERM
   warn_codex_fast_tier
-  { nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$REPORT_FILE" - \
+  local initial_report="$REPORT_FILE"
+  [[ "$TRANSPORT" != app-server ]] || initial_report="$next_report"
+  { launch_turn "$initial_report" '' \
       < <(printf '%s\n' \
         "迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」${overrun_report}、どうしても途中で区切るなら「未完了: 続きあり」にする。" \
         '依頼文の設計レビューの行は起動口が確かめた（対象外のときは頭がそう判断した）。~/.claude/rules にある頭向けの着手前の関門（設計レビューの有無・巡・作業枝の土台の新しさ）を自分で当て直して止まらない。作業枝の土台が古くても止まらない（本線への取り込みは頭が行う）。依頼文が個別に定めた作業枝・止まる条件には従う。' \
@@ -411,10 +442,15 @@ run_codex() {
       printf '\n%s\n' "$estimate_note") &
     wait_for_codex_child "$!"
   } < "$LAUNCH_PROMPT" || status=$?
+  if [[ "$TRANSPORT" == app-server ]] && (( status == 0 && ! stopped )); then
+    filter_status=0
+    codex_log_filtered "$TRANSPORT" "$LOG_FILE" || filter_status=$?
+    if (( filter_status == 1 )); then mv "$next_report" "$REPORT_FILE" || status=$?; else status=1; fi
+  fi
   while (( count < 3 )) && read_continuation_report "$count" && (( status == 0 && ! stopped )); do
     # codex-watch と同じ遮断文言。読めないログでも続けない。
     filter_status=0
-    grep -qF 'This content was flagged for possible cybersecurity risk' "$LOG_FILE" || filter_status=$?
+    codex_log_filtered "$TRANSPORT" "$LOG_FILE" || filter_status=$?
     (( filter_status == 1 )) || break
     if [[ -z "$session_id" ]]; then
       session_id="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
@@ -425,11 +461,17 @@ run_codex() {
     cp "$REPORT_FILE" "$REPORT_FILE.$((count + 1))" || break
     count=$((count + 1))
     warn_codex_fast_tier
-    nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$next_report" resume -- "$session_id" \
+    launch_turn "$next_report" "$session_id" \
       "前回の報告で「未完了」と区切った作業の続き。目的を満たすまで続ける。止まってよいのは${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけで、その場合は1行目を「停止: <理由>」にする${resume_estimate}" &
     wait_for_codex_child "$!"
+    if [[ "$TRANSPORT" == app-server ]]; then
+      filter_status=0
+      codex_log_filtered "$TRANSPORT" "$LOG_FILE" || filter_status=$?
+      (( filter_status == 1 )) || status=1
+      if (( status != 0 || stopped )); then break; fi
+    fi
     if [[ -s "$next_report" ]]; then
-      mv "$next_report" "$REPORT_FILE" || break
+      mv "$next_report" "$REPORT_FILE" || { [[ "$TRANSPORT" != app-server ]] || status=1; break; }
     else
       break
     fi
@@ -442,6 +484,7 @@ run_codex() {
       printf 'Chromium の終了に失敗: %s\n' "${reason%%$'\n'*}"
     fi
   fi
+  if [[ "$TRANSPORT" == app-server ]]; then printf 'run_exit=%s\n' "$status" >> "$STATE_FILE"; fi
   exit "$status"  # Run the EXIT trap in the background wrapper.
 }
 
@@ -458,6 +501,7 @@ run_codex() {
   echo "prompt=$PROMPT_FILE"
   if [[ -n "$BROWSER_PORT" ]]; then printf 'browser_port=%s\n' "$BROWSER_PORT"; fi
   echo "mode=workspace-write"
+  echo "transport=$TRANSPORT"
   echo "launch_text=v2"
   echo "writable_git_common=${GIT_COMMON_ABS:-}"
   echo "aws=$CODEX_IMPL_AWS_STATE"
@@ -480,3 +524,4 @@ trap - EXIT TERM  # The background wrapper now owns the credential file.
 printf 'pid=%s\nstarted_at=%s\nstarted_at_human=%s\n' \
   "$CODEX_PID" "$(date +%s)" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$STATE_FILE"
 echo "$RUN_ID"
+codex_steer_hint "$TRANSPORT" "$RUN_ID" >&2

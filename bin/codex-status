@@ -61,6 +61,13 @@ show_one() {
     silent=-1; size=0; lines=0; verdict_count=0
   fi
 
+  local transport
+  transport=$(sed -n 's/^transport=//p' "$state_file")
+  if [[ "$transport" == app-server ]]; then
+    verdict_count=0
+    grep -qx 'run_exit=0' "$state_file" && [[ -s "${log%.log}.report" ]] && verdict_count=1
+  fi
+
   local diagnosis
   if [[ "$alive" == "終了" && "$verdict_count" -gt 0 ]]; then
     diagnosis="完了（判定行あり）"
@@ -87,6 +94,14 @@ show_one() {
   IFS=$'\t' read -r hdr_model hdr_model_source hdr_effort hdr_effort_source <<<"$(extract_codex_log_header "$log")"
   echo "要求値               : model=${requested_model:-(config既定)} effort=${requested_effort:-(config既定)}"
   echo "ログ先頭のヘッダー（参考・run同一性は未検証）: model=$hdr_model($hdr_model_source) effort=$hdr_effort($hdr_effort_source)"
+  if [[ "$transport" == app-server ]]; then
+    if [[ "$alive" == "終了" ]]; then
+      [[ ! -s "${log%.log}.report" ]] || cat "${log%.log}.report"
+    fi
+    tail -3 "$log" 2>/dev/null || true
+    return
+  fi
+
   if [[ "$alive" == "終了" ]]; then
     local report
     report="${log%.log}.report"

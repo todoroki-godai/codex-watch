@@ -414,3 +414,21 @@ prepare_codex_launch_skills() {
   done <<< "$overrides"
   CODEX_LAUNCH_SKILLS_STATE="${CODEX_LAUNCH_SKILLS_STATE%$'\n'}"
 }
+
+CODEX_APP_SERVER_PY="$(dirname "${BASH_SOURCE[0]}")/../lib/codex_app_server.py"
+
+codex_steer_hint() {
+  case "$1" in
+    app-server) printf "途中で送る: codex-watch send %q '<文>'\n" "$2" ;;
+    exec) printf '%s\n' 'この run は途中送信不可（exec を選んだため）' ;;
+  esac
+}
+
+CODEX_FILTER_PATTERN='This content was flagged for possible cybersecurity risk'
+codex_log_filtered() {
+  if [[ "$1" == app-server ]]; then
+    grep -qxF 'app-server: FILTERED' "$2"
+  else
+    grep -qF "$CODEX_FILTER_PATTERN" "$2"
+  fi
+}

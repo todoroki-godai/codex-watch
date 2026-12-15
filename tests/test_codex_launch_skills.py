@@ -858,7 +858,7 @@ def test_autoverify_exact_matches_and_reuses_result(launch, kind):
         ("developer", skills_message(("agent-browser", dropped))),
     ], hook_warning=True)
     helper = root / "wrapper/lib/codex_launch_skills.py"
-    marker = "def run_probe(executable, work, override):\n"
+    marker = 'def run_probe(executable, work, override, transport="exec"):\n'
     source = helper.read_text()
     assert source.count(marker) == 1
     helper.write_text(source.replace(marker, marker + "    assert signal.alarm(0) == 0\n"))
