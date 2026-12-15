@@ -64,7 +64,8 @@ CASES = [
     ("status-success-from-exit-alone", STATUS, 'if codex_report_unfinished "${log%.log}.report";',
      f'if {{ {HIT_SH}; false; }};', "test_exhausted", 1),
     ("unfinished-with-spaces", COMMON, 'report.readline().strip()',
-     f'(__import__("pathlib").{HIT_PY} or report.readline().rstrip("\\n"))',
+     '(__import__("pathlib").Path(__import__("os").environ["MUTATION_HIT"]).touch()'
+     ' or report.readline().rstrip("\\n"))',
      "test_exhausted", 1),
     ("read-before-exit", WATCH, ('  kill -0 "$PID" 2>/dev/null || exited=1', '  if (( exited )); then'),
      ('  :', f'  {HIT_SH}\n  if ! kill -0 "$PID" 2>/dev/null; then'), "test_watch_exit_race", 1),
