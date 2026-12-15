@@ -827,7 +827,8 @@ def listed_skills(path):
 
 def run_probe(executable, work, override):
     command = [executable, "exec", "-C", work, "-s", "read-only", "-m", "gpt-6.1-terra",
-               "-c", 'model_reasoning_effort="low"', "-c", override, "-"]
+               "-c", 'model_reasoning_effort="low"', "-c", 'service_tier="default"',
+               "-c", override, "-"]
     check_arg_size(command)
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors="replace",

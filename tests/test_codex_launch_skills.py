@@ -193,6 +193,54 @@ def configs(child):
 
 
 @pytest.mark.parametrize("kind", ["impl", "review"])
+@pytest.mark.parametrize(("setting", "readonly"), [
+    pytest.param(b'service_tier = "fast"\n', False, id="fast"),
+    pytest.param(b'\tservice_tier="priority" # desktop\r\n', False, id="priority"),
+    pytest.param(b'', False, id="unchanged"),
+    pytest.param(b'service_tier="fast"\n', True, id="readonly",
+                 marks=pytest.mark.skipif(os.geteuid() == 0, reason="root can write chmod 0400 files")),
+])
+def test_frugal_launch(launch, kind, setting, readonly):
+    root, _, _, run, child = launch
+    kept = (b'# service_tier = "fast"\r\nprofile = """\r\nservice_tier="fast"\r\n'
+            b'service_tier="fast" # """\r\n')
+    table = b'[features]\r\nservice_tier = "fast"\r\nlabel = "orig"'
+    config = root / "custom-home/config.toml"
+    config.parent.mkdir()
+    original = kept + setting + table
+    config.write_bytes(original)
+    if readonly:
+        config.chmod(0o400)
+    instructions = root / "project/nested"
+    (instructions / "AGENTS.md").write_text("CLAUDE.md を確認すること。")
+    (instructions / "CLAUDE.md").write_text("必ず終了コードを確認すること。")
+    result = run(kind, CODEX_HOME=str(config.parent), CODEX_SKILLS_FILTER="off")
+    observed = child(result)
+    args = observed["argv"]
+    assert [args[i + 1] for i, arg in enumerate(args) if arg == "-c"
+            and args[i + 1].startswith("service_tier=")] == ['service_tier="default"']
+    preface, original_prompt, _ = observed["prompt"].partition(PROMPT)
+    assert original_prompt == PROMPT
+    lines = [line for line in preface.splitlines() if "試験・ログの長い出力" in line]
+    assert len(lines) == 1
+    for phrase in ("節の指定がなくても", "全文確認", "rg -n", "sed -n", "一時ファイル",
+                   "書けなければ出力を絞って直接確認", "終了コードと失敗箇所"):
+        assert phrase in lines[0]
+    backups = list(config.parent.glob("config.toml.bak.*"))
+    repaired = bool(setting) and not readonly
+    expected = kept + table if repaired else original
+    actual = config.read_bytes()
+    assert (len(actual), hashlib.sha256(actual).digest()) == (len(expected), hashlib.sha256(expected).digest())
+    assert len(backups) == int(repaired)
+    if repaired:
+        saved = backups[0].read_bytes()
+        assert (len(saved), hashlib.sha256(saved).digest()) == (len(original), hashlib.sha256(original).digest())
+        assert str(backups[0]) in result.stderr and "普通に戻しました" in result.stderr
+    if readonly:
+        assert "Codex の設定を確認・復旧できません" in result.stderr
+
+
+@pytest.mark.parametrize("kind", ["impl", "review"])
 def test_default_filters_skills_and_memories(launch, kind):
     root, skill, link, run, child = launch
     commit = skill("commit", "home/.claude/skills/commit/SKILL.md")
@@ -257,7 +305,7 @@ def test_off_adds_no_skill_args(launch, kind):
         "-c", 'permissions.codex-impl-dev.filesystem={"~/.aws"="deny"}',
         "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"',
     ]
-    assert args == [*common, *options, "-o", args[-2], "-"]
+    assert args == [*common, *options, "-c", 'service_tier="default"', "-o", args[-2], "-"]
     assert (root / "version-called").exists()
     assert not (root / "probe-calls").exists()
 
@@ -821,6 +869,7 @@ def test_autoverify_exact_matches_and_reuses_result(launch, kind):
         "-c", 'model_reasoning_effort="low"',
     ]
     assert probe["argv"][-1] == "-"
+    assert probe["argv"].count('service_tier="default"') == 1
     assert configs(probe)["skills"] == configs(observed)["skills"]
     assert "OK" in probe["prompt"] and probe["prompt"] not in observed["prompt"]
     assert "a startup hook failed" not in result.stderr

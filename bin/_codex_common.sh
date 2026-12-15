@@ -29,6 +29,64 @@
 #        （state の `log=` が指すファイル以外を渡された場合の素通りを塞ぐ最小限の対策。
 #        「run/session の同一性を証明する」までは踏み込まない＝別 issue 候補）
 
+CODEX_FRUGAL_PREFACE='依頼や適用規則が読むよう求める文書は節の指定がなくても必要な指示を確認し、全文確認の指示には従い、それ以外は作業に必要な箇所を rg -n と sed -n で読み、試験・ログの長い出力は書けるなら一時ファイルに保存して失敗行と必要な前後だけを読み、書けなければ出力を絞って直接確認し、いずれも終了コードと失敗箇所を確認し、独立した短い確認はまとめて呼ぶ。'
+CODEX_STANDARD_TIER='service_tier="default"'
+
+restore_codex_standard_tier() {
+  local config="${CODEX_HOME:-$HOME/.codex}/config.toml" backup
+  if backup="$(python3 - "$config" 2>/dev/null <<'PY'
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+import tomllib
+
+path = Path(sys.argv[1]).resolve()
+try:
+    mode = path.stat().st_mode
+except FileNotFoundError:
+    sys.exit(0)
+if not stat.S_ISREG(mode):
+    sys.exit(1)
+original = path.read_bytes()
+if tomllib.loads(original.decode()).get("service_tier") not in ("fast", "priority"):
+    sys.exit(0)
+
+# Confirm the removed line was the root key, even if a multiline string looks like it.
+pattern = rb'(?m)^[ \t]*service_tier[ \t]*=[ \t]*"(fast|priority)"[ \t]*(?:#[^\r\n]*)?(?:\r?\n|\Z)'
+for match in re.finditer(pattern, original):
+    updated = original[:match.start()] + original[match.end():]
+    try:
+        remaining = tomllib.loads(updated.decode())
+    except tomllib.TOMLDecodeError:
+        continue
+    if "service_tier" not in remaining:
+        break
+else:
+    sys.exit(1)
+if not os.access(path, os.W_OK):
+    sys.exit(1)
+
+with TemporaryDirectory(prefix=".codex-config-", dir=path.parent) as directory:
+    staged = Path(directory) / path.name
+    staged.write_bytes(updated)
+    staged.chmod(stat.S_IMODE(mode))
+    with NamedTemporaryFile(prefix=path.name + ".bak.", dir=path.parent, delete=False) as backup:
+        backup.write(original)
+    if path.read_bytes() != original:
+        sys.exit(1)
+    staged.replace(path)
+print(repr(backup.name))
+PY
+)"; then
+    [[ -z "$backup" ]] || printf 'Codex の設定が速さ優先になっていたので普通に戻しました（控え: %s）\n' "$backup" >&2
+  else
+    printf '警告: Codex の設定を確認・復旧できません（%q）。通常速度を明示して続けます。\n' "$config" >&2
+  fi
+}
+
 # Claude の PID と起動時刻で run を索引付けする。
 codex_index_claude() {
   local pid=$$ command started epoch dir

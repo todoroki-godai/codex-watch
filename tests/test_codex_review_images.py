@@ -133,7 +133,7 @@ def test_unset_images_adds_no_image_arguments(env_dir, tmp_path):
     argv = _argv(tmp_path)
     assert "-i" not in argv
     assert argv == ["exec", "-C", str(tmp_path / "workdir"), "-s", "read-only",
-                    "-m", "gpt-6.2-sol", "-o", argv[-2], "-"]
+                    "-m", "gpt-6.2-sol", "-c", 'service_tier="default"', "-o", argv[-2], "-"]
 
 
 def test_empty_env_same_argv_as_unset(env_dir, tmp_path):

@@ -51,7 +51,13 @@
 
 両起動口で差し込み1回・原依頼保持・レビュー時の既存のスキル抑止と必須の受領行を、近くの起動口試験で検証。節を指定せず CLAUDE.md の確認を求める AGENTS.md を与え、CLAUDE.md の必須指示が読める文面を確認し、一時ファイルに書けないレビューでも直接確認して終了コードと失敗箇所を確認できる文面を検査する。差し込みを外す変異と二重に入れる変異で検査が赤になることを確かめる。失敗箇所と終了コードを拾えるかは、小さな失敗試験を実機に渡して確認する。設計レビューは取りまとめ側が別系統で1巡行い、[Must] 解消後に実装する。
 
-両起動口の `codex exec` に毎回 `-c 'service_tier="default"'` を渡す（resume を含む）。アプリの `/fast` が設定を再書込みしても起動時の指定で普通を選ぶ。0.177.4 の[スキーマ](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json#L9619-L9622)は `default` を指定可能とし、[定義](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/config_types.rs#L546-L550)は明示的な通常速度とする。[`-c`](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/utils/cli/src/config_override.rs#L1-L8) は同版の CLI の設定上書き機能。既存の起動口試験で両起動口・resume の引数と、設定側が fast の場合にも上書きされることを確認し、指定を外す変異で赤になることを確かめる。設定ファイルは変更しない。7段は CLI 標準の④。
+両起動口の `codex exec` に毎回 `-c 'service_tier="default"'` を渡す（resume を含む）。アプリの `/fast` が設定を再書込みしても起動時の指定で普通を選ぶ。0.177.4 の[スキーマ](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/config.schema.json#L9619-L9622)は `default` を指定可能とし、[定義](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/config_types.rs#L546-L550)は明示的な通常速度とする。[`-c`](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/utils/cli/src/config_override.rs#L1-L8) は同版の CLI の設定上書き機能。既存の起動口試験で両起動口・resume の引数と、設定側が fast の場合にも上書きされることを確認し、指定を外す変異で赤になることを確かめる。7段は CLI 標準の④。
+
+### 速さ優先の設定を起動前に戻す
+
+両起動口は起動時（自動 resume を含む）に `$CODEX_HOME/config.toml`、無指定なら `~/.codex/config.toml` を確認する。最上位の `service_tier = "fast"` または `"priority"` の行だけを削除し、同じディレクトリに元のバイト列の控えを保存してから一時ファイルで原子的に置き換える。通常の設定や対象行以外のバイトはそのまま保つ。復旧経路には既存の Python の標準ライブラリを使う（③）。
+
+復旧したときは控えのパスを標準エラーに1行で知らせる。読み書きに失敗したときは警告を1行出し、CLI の通常速度の指定で続ける。自動 resume の標準エラーは既存の実行ログに記録する。
 
 ## 導入後の判定と再現
 

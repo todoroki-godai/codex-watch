@@ -272,7 +272,9 @@ REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_REVIEW_EFFORT:-}")"
 CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")
 [[ "${#IMAGE_ARGS[@]}" -gt 0 ]] && CODEX_CLI_ARGS+=("${IMAGE_ARGS[@]}")
+CODEX_CLI_ARGS+=(-c "$CODEX_STANDARD_TIER")
 
+restore_codex_standard_tier
 prepare_review_skills() {
   prepare_codex_launch_skills "$WORKDIR" "$SKILLS_SUPPRESSED" exec -C "$WORKDIR" -s read-only \
     ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} \
@@ -321,6 +323,7 @@ EFFECTIVE_PROMPT="$(mktemp "$STATE_DIR/$RUN_ID.prompt.XXXXXX")"
     echo '`## 過剰の点検` も、この巡の直しで足した分について同じ形式で書く。'
   fi
   echo
+  printf '%s\n' "$CODEX_FRUGAL_PREFACE"
   cat "$PROMPT_FILE"
   [[ -z "$ISSUE_TEXT" ]] || printf '%s\n' "$ISSUE_TEXT"
 } > "$EFFECTIVE_PROMPT"

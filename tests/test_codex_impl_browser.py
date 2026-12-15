@@ -153,6 +153,10 @@ if 'TEST_TURNS' in os.environ:
     if index >= len(turns):
         sys.exit(99)
     body, status, filtered = turns[index]
+    if os.environ['TEST_PAUSE'] == '1' and index == 0:
+        config = Path(os.environ['HOME']) / '.codex/config.toml'
+        config.parent.mkdir(exist_ok=True)
+        config.write_bytes(b'service_tier="fast"\n# changed after launch\n')
     print('OpenAI Codex v0.175.0\n--------\nsession id: 00000000-0000-0000-0000-000000000123\n--------', flush=True)
     with calls.open('a') as stream:
         print(json.dumps([os.getppid(), sys.argv[1:]]), file=stream, flush=True)
@@ -221,6 +225,8 @@ def launched_prompt(tmp_path, port):
     assert note.decode() == LOCAL_TEST_LINE
     note, _, body = body.partition(b'\n')
     assert note.decode() == GREP_LINE
+    note, _, body = body.partition(b'\n')
+    assert '試験・ログの長い出力' in note.decode()
     return body
 
 
@@ -586,11 +592,16 @@ def test_resume_same_session_and_outer_pid(launch, tmp_path):
     calls = tmp_path / 'calls'
     try:
         assert await_condition(lambda: calls.exists() and len(calls.read_text().splitlines()) == 2)
+        home = launch[2]
+        assert (home / '.codex/config.toml').read_bytes() == b'# changed after launch\n'
+        assert '普通に戻しました' in state.with_suffix('.log').read_text()
         (first_parent, first_args), (resume_parent, resume_args) = map(json.loads, calls.read_text().splitlines())
         marks = read_run_state(state)
         pid = int(marks['pid'])
         assert pid == first_parent == resume_parent and pid_alive(pid)
         assert first_args[:first_args.index('-o')] == resume_args[:resume_args.index('-o')]
+        assert first_args[first_args.index('service_tier="default"') - 1] == '-c'
+        assert '試験・ログの長い出力' not in resume_args[-1]
         assert resume_args[-4:-1] == ['resume', '--', '00000000-0000-0000-0000-000000000123']
         assert '目的を満たすまで続ける' in resume_args[-1]
         assert (marks['launch_text'], marks['first_stop_kind']) == ('v2', 'その他')

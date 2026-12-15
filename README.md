@@ -23,6 +23,9 @@
 release の後は `wt-clean /path/to/repo --dry-run` で候補を確認し、`GH_TOKEN` を渡して `wt-clean /path/to/repo` を実行します。dry-run は fetch せず手元の参照を使います。24時間以内の更新、未追跡・未コミット、node_modules 以外の無視ファイルなどがある worktree は残します。
 `codex-impl` と `codex-review` は、作業先の空きが 10 GiB 未満なら起動しません。
 
+両起動口は通常速度を明示し、設定に速さ優先があれば控えを取って解除します。
+初回の依頼には、必要な規則を読み、試験やログの出力を絞る前置きを足します。
+
 `CODEX_SUMMARY` の先頭60字以内に課題番号 `#N` を入れる（番号の無い仕事は `#0`）。無ければ起動しない。
 
 `codex-impl` と `codex-review` は、それぞれ `CODEX_IMPL_MODEL`、`CODEX_REVIEW_MODEL` にモデルの明示が必要です。使い分けは次のとおりです。

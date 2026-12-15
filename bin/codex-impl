@@ -325,7 +325,9 @@ CODEX_CLI_ARGS=()
 REQUESTED_EFFORT="$(sanitize_single_line "${CODEX_IMPL_EFFORT-medium}")"
 CODEX_CLI_ARGS+=(-m "$REQUESTED_MODEL")
 [[ -n "$REQUESTED_EFFORT" ]] && CODEX_CLI_ARGS+=(-c "model_reasoning_effort=\"$REQUESTED_EFFORT\"")
+CODEX_CLI_ARGS+=(-c "$CODEX_STANDARD_TIER")
 
+restore_codex_standard_tier
 prepare_codex_launch_skills "$WORKDIR" no exec -C "$WORKDIR" \
   ${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"} ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} \
   ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" -
@@ -396,6 +398,7 @@ run_codex() {
         '依頼文の設計レビューの行は起動口が確かめた（対象外のときは頭がそう判断した）。~/.claude/rules にある頭向けの着手前の関門（設計レビューの有無・巡・作業枝の土台の新しさ）を自分で当て直して止まらない。作業枝の土台が古くても止まらない（本線への取り込みは頭が行う）。依頼文が個別に定めた作業枝・止まる条件には従う。' \
         '手元で回す試験は、変えたファイルとその近くの試験・依存先込みの lint/typecheck だけ。パッケージ全体・リポジトリ全体の試験は頭が AWS で回すので回さない（依頼文が明示的に求めた場合を除く）。' \
         '直したら、同じ値・同じ記述・同じ呼び出しの他の出現を git grep で探し、全部に入れたか（入れなかったものは理由）を報告に書く。同じ処理のスクリプトを2回以上書くなら、使い捨てにせずファイルに残し、次からはそれを回す。' &&
+      printf '%s\n' "$CODEX_FRUGAL_PREFACE" &&
       cat && printf '\n' &&
       { [[ -z "$HASH_TEMPLATE" ]] || cat "$HASH_TEMPLATE" || printf '%s\n' '警告: ハッシュ照合のテンプレートを読めません。' >&2; } &&
       printf '\n%s\n' "$estimate_note") &
@@ -414,6 +417,7 @@ run_codex() {
     (( ! stopped )) || break
     cp "$REPORT_FILE" "$REPORT_FILE.$((count + 1))" || break
     count=$((count + 1))
+    restore_codex_standard_tier
     nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$next_report" resume -- "$session_id" \
       "前回の報告で「未完了」と区切った作業の続き。目的を満たすまで続ける。止まってよいのは${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけで、その場合は1行目を「停止: <理由>」にする${resume_estimate}" &
     wait_for_codex_child "$!"
