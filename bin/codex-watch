@@ -83,7 +83,7 @@ while :; do
   # FILTERED は VERDICT より先に判定する。'tokens used' はフィルタ遮断時にも出力されるため
   # （実測: 上記ログ）、先に検出して verdict_reported を立て、偽陽性の VERDICT を抑止する。
   if [[ -f "$LOG" ]] && [[ "$filtered_reported" -eq 0 ]]; then
-    if grep -qF "$CODEX_FILTER_PATTERN" "$LOG" 2>/dev/null; then
+    if codex_log_filtered "$TRANSPORT" "$LOG" 2>/dev/null; then
       echo "FILTERED: $RUN_ID OpenAI側のセキュリティフィルタで遮断されました。分析は完了していた可能性が高い（-o の report は空になる設計上の制約）。部分結果の抽出: $(extract_partial_cmd "$LOG")"
       filtered_reported=1
       verdict_reported=1

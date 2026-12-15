@@ -39,7 +39,8 @@ def fake():
             for tid, phase, message in [(turn, "commentary", "途中"), ("foreign", "final_answer", "別turn"),
                                         (turn, "final_answer", text), (turn, None, "phaseなし")]:
                 notify("item/completed", turnId=tid, item={"type": "agentMessage", "phase": phase, "text": message})
-            notify("turn/completed", turn={"id": turn, "status": status})
+            notify("turn/completed", turn={"id": turn, "status": status, "error":
+                   {"message": "This content was flagged for possible cybersecurity risk"} if scenario == "filtered" and status == "failed" else None})
 
         for line in sys.stdin:
             request = json.loads(line)
@@ -63,7 +64,7 @@ def fake():
                     return
                 if scenario == "overrun":
                     finish("停止: 見込み超過")
-                if scenario == "failed":
+                if scenario in ("failed", "filtered"):
                     finish("未完了: 続きあり" if turn == "first" else "失敗した途中報告",
                            "completed" if turn == "first" else "failed")
                 emit(id=rid, result={"turn": {"id": turn}})
@@ -161,12 +162,13 @@ def test_failed_start(entry, scenario, turns):
 
 
 @pytest.mark.parametrize("scenario,report,turns", [("overrun", "停止: 見込み超過", 1),
-                                                     ("failed", "未完了: 続きあり", 2)])
+                                                     ("failed", "未完了: 続きあり", 2), ("filtered", "未完了: 続きあり", 2)])
 def test_final_report(entry, scenario, report, turns):
     launch, invoke, calls = entry
     run, _, base = launch(scenario, "app-server")
     watch = watch_done(invoke, run, base)
-    assert ("VERDICT:" in watch, "異常終了" in watch) == (turns == 1, turns == 2)
+    assert ("VERDICT:" in watch) == (turns == 1)
+    assert ("FILTERED:" in watch, "異常終了" in watch) == (scenario == "filtered", scenario == "failed")
     assert calls.read_text().splitlines().count("turn/start") == turns
     assert base.with_suffix(".report").read_text() == report + "\n"
     status = invoke("status", run).stdout
