@@ -9,3 +9,65 @@
  case "$TRANSPORT" in
    exec|app-server) ;;
    *) echo 'CODEX_IMPL_TRANSPORT: exec または app-server を指定してください' >&2; exit 2 ;;
+--- a/tests/test_codex_steer.py
++++ b/tests/test_codex_steer.py
+@@ -160,3 +160,3 @@
+     watch_done(invoke, run, base)
+-    expected = "exec"
++    expected = "app-server"
+     assert f"transport={expected}" in base.with_suffix(".state").read_text().splitlines()
+--- a/tests/test_codex_dispatch_model.py
++++ b/tests/test_codex_dispatch_model.py
+@@ -68,3 +68,3 @@
+                CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1",
+-               CODEX_MODEL_REASON="設計判断",
++               CODEX_IMPL_TRANSPORT="exec", CODEX_MODEL_REASON="設計判断",
+                CODEX_SKILLS_FILTER="off", FAKE_GH_BODY=str(body),
+--- a/tests/test_codex_launch_skills.py
++++ b/tests/test_codex_launch_skills.py
+@@ -166,3 +166,3 @@
+     env = dict(HOME=str(home), CODEX_HOME=str(codex_home), PATH=f"{fake}:{os.environ['PATH']}",
+-               CODEX_WATCH_DIR=str(root / "state"), CODEX_SUMMARY="#0",
++               CODEX_IMPL_TRANSPORT="exec", CODEX_WATCH_DIR=str(root / "state"), CODEX_SUMMARY="#0",
+                CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1", CODEX_MODEL_REASON="設計判断", CODEX_IMPL_MODEL="gpt-6.2-sol",
+--- a/tests/test_codex_impl_aws.py
++++ b/tests/test_codex_impl_aws.py
+@@ -221,3 +221,3 @@
+         env.update(PATH=f'{fake}:{env["PATH"]}', HOME=str(tmp_path / 'home'),
+-                   CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
++                   CODEX_IMPL_TRANSPORT="exec", CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
+                    TEST_WORK=str(work), TEST_GITDIR=gitdir, TEST_COMMON=common, TEST_MODE=mode,
+--- a/tests/test_codex_impl_browser.py
++++ b/tests/test_codex_impl_browser.py
+@@ -196,3 +196,3 @@
+                    CODEX_WATCH_DIR=str(state), CODEX_SUMMARY='#0', CODEX_SKILLS_FILTER='off',
+-                   CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol', CODEX_IMPL_NO_BROWSER=opt_out,
++                   CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol', CODEX_IMPL_NO_BROWSER=opt_out, CODEX_IMPL_TRANSPORT="exec",
+                    TEST_ROOT=str(tmp_path), TEST_PORT=str(port), TEST_BROWSER_MODE=mode)
+--- a/tests/test_codex_summary.py
++++ b/tests/test_codex_summary.py
+@@ -76,3 +76,3 @@
+     env.update(PATH=f'{fake_bin}:{os.environ["PATH"]}', HOME=str(home),
+-               CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(tmp_path / 'state'), CODEX_IMPL_ALLOW_MAIN='1',
++               CODEX_IMPL_TRANSPORT="exec", CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(tmp_path / 'state'), CODEX_IMPL_ALLOW_MAIN='1',
+                CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol',
+--- a/tests/test_run_name_issue.py
++++ b/tests/test_run_name_issue.py
+@@ -106,3 +106,3 @@
+     env.update(PATH=f'{fake_bin}:{os.environ["PATH"]}', HOME=str(home),
+-               CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(tmp_path / 'state'), CODEX_IMPL_ALLOW_MAIN='1',
++               CODEX_IMPL_TRANSPORT="exec", CODEX_SKILLS_FILTER='off', CODEX_WATCH_DIR=str(tmp_path / 'state'), CODEX_IMPL_ALLOW_MAIN='1',
+                CODEX_IMPL_ALLOW_MISSING_NODE_MODULES='1', CODEX_MODEL_REASON='設計判断', CODEX_IMPL_MODEL='gpt-6.2-sol', CODEX_REVIEW_KIND_LABEL='コード', CODEX_REVIEW_MODEL='gpt-6.2-sol',
+--- a/tests/test_codex_github_account.py
++++ b/tests/test_codex_github_account.py
+@@ -158,3 +158,3 @@
+     env.update(PATH=f'{fake}:{env["PATH"]}', HOME=str(home),
+-               FAKE_GIT_ROOT=str(work), CODEX_WATCH_DIR=str(state), CODEX_SKILLS_FILTER='off',
++               CODEX_IMPL_TRANSPORT="exec", FAKE_GIT_ROOT=str(work), CODEX_WATCH_DIR=str(state), CODEX_SKILLS_FILTER='off',
+                CODEX_SUMMARY='#0',
+--- a/tests/test_codex_model_effort.py
++++ b/tests/test_codex_model_effort.py
+@@ -193,2 +193,3 @@
+     env["CODEX_WATCH_DIR"] = str(state_dir)
++    env["CODEX_IMPL_TRANSPORT"] = "exec"
+     env["CODEX_IMPL_ALLOW_MAIN"] = "1"  # tmp_path は git repo ではないため

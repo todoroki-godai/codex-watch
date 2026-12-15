@@ -2,6 +2,8 @@
 
 Codex の認証が済んだ発注側の Bash で、リポジトリ直下から以下を実行する。結果欄に `run=$(…)` の起動直後の案内が1回出ることも確認する。CLI の版と出力は最後に表示する一時ディレクトリに残る。
 
+普段使っている初期化済みの `CODEX_HOME` を使う。追加スキルは指定せず、既定の許可一覧で絞り込みを確認する。同名のスキルが複数ある環境で追加指定すると、自動確認を起動する前に判定が止まる。
+
 ```bash
 (
   set -euo pipefail
@@ -23,7 +25,7 @@ Codex の認証が済んだ発注側の Bash で、リポジトリ直下から�
 PROMPT
   run=$(CODEX_IMPL_TRANSPORT=app-server CODEX_IMPL_MODEL=luna CODEX_SUMMARY='#0 途中送信の実機確認' \
     CODEX_IMPL_NO_BROWSER=1 CODEX_IMPL_ALLOW_MAIN=1 CODEX_IMPL_ALLOW_MISSING_NODE_MODULES=1 \
-    CODEX_SKILLS_FILTER=on CODEX_SKILLS_ALLOW=agent-browser \
+    CODEX_SKILLS_FILTER=on CODEX_SKILLS_AUTOVERIFY=on CODEX_SKILLS_ALLOW= \
     codex-impl "$check_dir/work" "$check_dir/prompt")
   [[ "$run" =~ ^[0-9][a-zA-Z0-9_-]+$ ]]
   for n in $(seq 1 120); do
@@ -90,11 +92,10 @@ PY
 )
 ```
 
-Bash の結果欄とスクリプトが両方合格したら、別コミットとして既定を切り替える。
+Bash の結果欄とスクリプトが両方合格したら、別コミットとして既定を切り替える。差分には既定の試験の期待値と、exec の引数や終了処理を調べる模擬試験の方式指定も含まれる。
 
 ```bash
 git apply --check docs/2026-12-15-codex-steer-default.patch &&
-git apply docs/2026-12-15-codex-steer-default.patch &&
-git add bin/codex-impl &&
+git apply --index docs/2026-12-15-codex-steer-default.patch &&
 git commit -m 'feat(steer): 途中送信できる方式を既定にする'
 ```
