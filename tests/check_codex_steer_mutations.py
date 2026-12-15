@@ -10,14 +10,22 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SH = "bin/codex-impl"
 PY = "lib/codex_app_server.py"
+ROLLOUT = "lib/codex_rollout.py"
+COMMON = "bin/_codex_common.sh"
+WATCH = "bin/codex-watch"
+STATUS = "bin/codex-status"
 HIT_SH = 'touch "$MUTATION_HIT"'
 HIT_PY = 'Path(os.environ["MUTATION_HIT"]).touch()'
 TURN = '  if [[ "$TRANSPORT" == app-server ]]; then\n    [[ -z "$session" ]]'
 WAIT = '    wait_for_codex_child "$!"\n  } < "$LAUNCH_PROMPT"'
+DEFAULT_EXEC = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-exec}"'
+DEFAULT_APP = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-app-server}"'
+DEFAULT, OTHER = ((DEFAULT_EXEC, DEFAULT_APP) if DEFAULT_EXEC in (ROOT / SH).read_text()
+                  else (DEFAULT_APP, DEFAULT_EXEC))
 CASES = [
-    ("positive", SH, "  exec|app-server) ;;", f"  app-server|exec) {HIT_SH} ;;", "test_exec_explicit_and_default", 0),
+    ("positive", SH, "  exec|app-server) ;;", f"  app-server|exec) {HIT_SH} ;;", "test_exec_explicit", 0),
     ("ignore-exec", SH, TURN, TURN.replace('[[ "$TRANSPORT" == app-server ]]', 'true')
-     .replace('    [[', f'    {HIT_SH}\n    [['), "test_exec_explicit_and_default[exec]", 1),
+     .replace('    [[', f'    {HIT_SH}\n    [['), "test_exec_explicit", 1),
     ("fallback", SH, WAIT, WAIT.replace('  }', f'''    if [[ "$TRANSPORT" == app-server ]] && (( status != 0 )); then
       {HIT_SH}
       "$CODEX_LAUNCH_EXECUTABLE" exec -o "$REPORT_FILE" - </dev/null || :
@@ -44,6 +52,27 @@ CASES = [
     ("phase-swap", PY, '            answer = self.answers.get("final_answer", self.answers.get(None, ""))',
      f'            {HIT_PY}\n            answer = self.answers.get(None, self.answers.get("final_answer", ""))',
      "test_final_report", 1),
+    ("header-skip-warning", ROLLOUT, '            while (line.startswith("Codex の設定が速さ優先です（")',
+     f'            {HIT_PY}\n            while (False', "test_log_header", 1),
+    ("shell-header-skip-warning", COMMON, """        if [[ "$line" == 'Codex の設定が速さ優先です（'* ||""",
+     f'        {HIT_SH}\n        if [[ -z "$line" ||', "test_log_header", 1),
+    ("header-skip-user-text", ROLLOUT, '            while (line.startswith("Codex の設定が速さ優先です（")',
+     f'            {HIT_PY}\n            while (line.startswith(("Codex の設定が速さ優先です（", "user"))',
+     "test_log_header", 1),
+    ("watch-success-from-exit-alone", WATCH, 'if codex_report_unfinished "$REPORT";',
+     f'if {{ {HIT_SH}; false; }};', "test_exhausted", 1),
+    ("status-success-from-exit-alone", STATUS, 'if codex_report_unfinished "${log%.log}.report";',
+     f'if {{ {HIT_SH}; false; }};', "test_exhausted", 1),
+    ("unfinished-with-spaces", COMMON, 'report.readline().strip()',
+     f'(__import__("pathlib").{HIT_PY} or report.readline().rstrip("\\n"))',
+     "test_exhausted", 1),
+    ("read-before-exit", WATCH, ('  kill -0 "$PID" 2>/dev/null || exited=1', '  if (( exited )); then'),
+     ('  :', f'  {HIT_SH}\n  if ! kill -0 "$PID" 2>/dev/null; then'), "test_watch_exit_race", 1),
+    ("cancel-turn-future", PY, '            turn = await asyncio.shield(self.done)',
+     f'            {HIT_PY}\n            turn = await self.done', "test_term", 1),
+    ("leave-address", PY, '                address.unlink(missing_ok=True)',
+     f'                {HIT_PY}', "test_term", 1),
+    ("default-drift", SH, DEFAULT, f'{HIT_SH}\n{OTHER}', "test_default_transport", 1),
 ]
 
 if __name__ == "__main__":
@@ -56,8 +85,11 @@ if __name__ == "__main__":
         for name, file, old, new, selector, expected in CASES:
             path, hit = copy / file, copy / (name + ".hit")
             original = path.read_text()
-            assert original.count(old) == 1
-            changed = original.replace(old, new)
+            changed = original
+            replacements = zip(old, new, strict=True) if isinstance(old, tuple) else [(old, new)]
+            for before, after in replacements:
+                assert changed.count(before) == 1, name
+                changed = changed.replace(before, after)
             path.write_text(changed)
             assert list(unified_diff(original.splitlines(), path.read_text().splitlines()))
             result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x",

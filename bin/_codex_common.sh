@@ -206,8 +206,9 @@ extract_codex_log_header() {
       line_no=$((line_no + 1))
 
       if (( state == 0 )); then
-        # 先頭に続く Codex 自身のログ行（<ISO時刻>Z ERROR|WARN|INFO）だけ読み飛ばす（lib/codex_rollout.py の log_header と同じ規則）。
-        if [[ "$line" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z[[:space:]]+(ERROR|WARN|INFO)[[:space:]] ]]; then
+        # 起動口の警告と Codex のログ行を読み飛ばす（lib/codex_rollout.py と同じ規則）。
+        if [[ "$line" == 'Codex の設定が速さ優先です（'* ||
+              "$line" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z[[:space:]]+(ERROR|WARN|INFO)[[:space:]] ]]; then
           # 読み飛ばした行は見出しの200行の上限に数えない（Python 側と起点をそろえる）。読み飛ばしにも同じ上限を置く。
           skipped=$((skipped + 1)); (( skipped > max_lines )) && break
           line_no=$((line_no - 1))
@@ -260,6 +261,12 @@ extract_codex_log_header() {
     effort_source="unresolved"
   fi
   printf '%s\t%s\t%s\t%s\n' "$model" "$model_source" "$effort" "$effort_source"
+}
+
+codex_report_unfinished() {
+  python3 -c 'import sys
+with open(sys.argv[1], encoding="utf-8", newline="\n") as report:
+    sys.exit(report.readline().strip() != "未完了: 続きあり")' "$1" 2>/dev/null
 }
 
 # PJ が宣言した場合だけ gh の設定を名義ごとに隔離する。共有設定・保管庫は変更しない。

@@ -61,15 +61,19 @@ show_one() {
     silent=-1; size=0; lines=0; verdict_count=0
   fi
 
-  local transport
+  local transport unfinished=0
   transport=$(sed -n 's/^transport=//p' "$state_file")
   if [[ "$transport" == app-server ]]; then
     verdict_count=0
-    grep -qx 'run_exit=0' "$state_file" && [[ -s "${log%.log}.report" ]] && verdict_count=1
+    if grep -qx 'run_exit=0' "$state_file" && [[ -s "${log%.log}.report" ]]; then
+      if codex_report_unfinished "${log%.log}.report"; then unfinished=1; else verdict_count=1; fi
+    fi
   fi
 
   local diagnosis
-  if [[ "$alive" == "終了" && "$verdict_count" -gt 0 ]]; then
+  if [[ "$alive" == "終了" && "$unfinished" -eq 1 ]]; then
+    diagnosis="未完了（続きあり）"
+  elif [[ "$alive" == "終了" && "$verdict_count" -gt 0 ]]; then
     diagnosis="完了（判定行あり）"
   elif [[ "$alive" == "終了" && "$verdict_count" -eq 0 ]]; then
     diagnosis="異常終了（判定行なし・ログを確認）"

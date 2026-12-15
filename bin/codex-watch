@@ -42,7 +42,7 @@ STATE_FILE="$STATE_DIR/$RUN_ID.state"
 [[ -f "$STATE_FILE" ]] || { echo "ERROR: そのrun idの記録がありません: $RUN_ID"; exit 1; }
 
 TRANSPORT=$(sed -n 's/^transport=//p' "$STATE_FILE")
-if [[ -z "$TRANSPORT" ]] && grep -qx 'mode=workspace-write' "$STATE_FILE"; then TRANSPORT=exec; fi
+if [[ -z "$TRANSPORT" ]] && grep -qx 'mode=workspace-write' "$STATE_FILE"; then TRANSPORT='exec'; fi
 codex_steer_hint "$TRANSPORT" "$RUN_ID"
 
 ESTIMATE_MIN=$(sed -n 's/^estimate_min=//p' "$STATE_FILE")
@@ -79,6 +79,10 @@ with open(sys.argv[1], encoding="utf-8", newline="\n") as report:
 
 while :; do
   now=$(date +%s)
+  # 終了を観測した周回では、その後に確定済みの state と report を読む。
+  exited=0
+  kill -0 "$PID" 2>/dev/null || exited=1
+  unfinished=0
 
   # FILTERED は VERDICT より先に判定する。'tokens used' はフィルタ遮断時にも出力されるため
   # （実測: 上記ログ）、先に検出して verdict_reported を立て、偽陽性の VERDICT を抑止する。
@@ -91,14 +95,19 @@ while :; do
   fi
 
   if [[ -f "$LOG" ]] && [[ "$verdict_reported" -eq 0 ]]; then
-    if { [[ "$TRANSPORT" == app-server ]] && grep -qx 'run_exit=0' "$STATE_FILE" && [[ -s "$REPORT" ]]; } ||
-       { [[ "$TRANSPORT" != app-server ]] && [[ "$(grep -c '^tokens used$' "$LOG" || true)" -gt 0 ]] && verdict_ready; }; then
-      echo "VERDICT: $RUN_ID 判定行が出ました（codex-status $RUN_ID で本文を確認）"
+    if [[ "$TRANSPORT" == app-server ]]; then
+      if grep -qx 'run_exit=0' "$STATE_FILE" && [[ -s "$REPORT" ]]; then
+        if codex_report_unfinished "$REPORT"; then unfinished=1; else verdict_reported=1; fi
+      fi
+    elif [[ "$(grep -c '^tokens used$' "$LOG" || true)" -gt 0 ]] && verdict_ready; then
       verdict_reported=1
+    fi
+    if (( verdict_reported )); then
+      echo "VERDICT: $RUN_ID 判定行が出ました（codex-status $RUN_ID で本文を確認）"
     fi
   fi
 
-  if ! kill -0 "$PID" 2>/dev/null; then
+  if (( exited )); then
     # 実効値（実際に起動された model / effort）はここで初めて read 時に導出する
     # （state には requested_* しか書かれていない・2026-09-08）。
     # ログ先頭のヘッダーは参考情報（run/session の同一性は未検証。「実効値」と
@@ -141,6 +150,8 @@ while :; do
       fi
     elif [[ "$TRANSPORT" == app-server ]] && ! grep -qx 'run_exit=0' "$STATE_FILE"; then
       echo "EXIT: $RUN_ID 異常終了（codex-status $RUN_ID で確定済みの報告とログを確認）${MODEL_SUFFIX}"
+    elif (( unfinished )); then
+      echo "EXIT: $RUN_ID 未完了（続きあり）${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"
     elif [[ -s "$REPORT" ]]; then
       echo "EXIT: $RUN_ID プロセス終了・報告あり（$(wc -l < "$REPORT" | tr -d ' ') 行 / 判定: $(extract_verdict_line "$REPORT")）${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"
     else

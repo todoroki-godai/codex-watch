@@ -215,7 +215,8 @@ class Connection:
                 finally:
                     Path(tmp).unlink(missing_ok=True)
             self.stage = "turn/completed"
-            turn = await self.done
+            # Keep the turn state available to the interrupt handler after TERM.
+            turn = await asyncio.shield(self.done)
             if turn.get("status") != "completed":
                 raise Refused((turn.get("error") or {}).get("message", "turn が正常終了しませんでした"))
             answer = self.answers.get("final_answer", self.answers.get(None, ""))

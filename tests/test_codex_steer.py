@@ -11,6 +11,8 @@ import time
 import pytest
 from test_progress_overdue import sandbox  # noqa: F401
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def fake():
     if sys.argv[1] == "--version":
@@ -26,6 +28,8 @@ def fake():
             return
         if scenario == "boot":
             return
+        if scenario == "term":
+            calls.write(f"pids {os.getpid()} {os.getppid()}\n")
         thread = "tid"
 
         def emit(**data):
@@ -63,6 +67,8 @@ def fake():
                     return
                 if scenario == "overrun":
                     finish("停止: 見込み超過")
+                if scenario == "exhausted":
+                    finish(" \t未完了: 続きあり ")
                 if scenario in ("failed", "filtered"):
                     finish("未完了: 続きあり" if turn == "first" else "失敗した途中報告",
                            "completed" if turn == "first" else "failed")
@@ -88,7 +94,7 @@ def fake():
 @pytest.fixture
 def entry(sandbox):  # noqa: F811
     tmp, fake_bin, state, env = sandbox
-    root = Path(os.environ.get("CODEX_STEER_SOURCE", Path(__file__).resolve().parents[1]))
+    root = Path(os.environ.get("CODEX_STEER_SOURCE", ROOT))
     cli = fake_bin / "codex"
     cli.write_text(f"#!/bin/sh\nexec '{sys.executable}' '{Path(__file__).resolve()}' \"$@\"\n")
     cli.chmod(0o755)
@@ -140,13 +146,96 @@ def watch_done(invoke, run, base):
     return invoke("watch", run, 180, 8).stdout
 
 
-@pytest.mark.parametrize("transport", [None, "exec"])
-def test_exec_explicit_and_default(entry, transport):
+def test_exec_explicit(entry):
     launch, invoke, calls = entry
-    run, hint, base = launch("boot", transport)
+    run, hint, base = launch("boot", "exec")
     assert "途中送信不可" in hint and watch_done(invoke, run, base).count(hint) == 1
     assert calls.read_text().splitlines() == ["exec", "exec"]
     assert base.with_suffix(".report").read_text() == "完了\n"
+
+
+def test_default_transport(entry):
+    launch, invoke, calls = entry
+    run, _, base = launch("overrun")
+    watch_done(invoke, run, base)
+    expected = "exec"
+    assert f"transport={expected}" in base.with_suffix(".state").read_text().splitlines()
+    assert calls.read_text().splitlines()[0] == expected
+
+
+@pytest.mark.parametrize("prefix,tid", [
+    ("", "tid"),
+    ("2026-12-15T08:10:24Z WARN startup\nCodex の設定が速さ優先です（/config.toml）。\n", "tid"),
+    ("user\n", None),
+])
+def test_log_header(tmp_path, monkeypatch, prefix, tid):
+    monkeypatch.syspath_prepend(str(ROOT / "lib"))
+    from codex_rollout import log_header
+
+    log = tmp_path / "run.log"
+    log.write_text(prefix + "OpenAI Codex v0.177.4\n--------\nmodel: fake\nsession id: tid\n--------\n")
+    assert log_header(log) == (("0.177.4", "fake", tid) if tid else (None, None, None))
+    header = subprocess.check_output(
+        ["bash", "-c", 'source "$1"; extract_codex_log_header "$2"', "_", ROOT / "bin/_codex_common.sh", log],
+        text=True,
+    )
+    assert header.split("\t")[0] == ("fake" if tid else "unresolved")
+
+
+def test_exhausted(entry):
+    launch, invoke, calls = entry
+    run, _, base = launch("exhausted", "app-server")
+    watch = watch_done(invoke, run, base)
+    state = base.with_suffix(".state").read_text().splitlines()
+    assert "run_exit=0" in state and "continue_count=3" in state
+    assert calls.read_text().splitlines().count("turn/start") == 4
+    assert base.with_suffix(".report").read_text().strip() == "未完了: 続きあり"
+    assert "VERDICT:" not in watch and f"EXIT: {run} 未完了（続きあり）" in watch
+    status = invoke("status", run)
+    assert status.returncode == 0 and "状態     : 未完了（続きあり）" in status.stdout
+
+
+def test_watch_exit_race(sandbox):
+    tmp, _, state, env = sandbox
+    run = "impl-race"
+    path = state / f"{run}.state"
+    log = path.with_suffix(".log")
+    path.write_text(f"transport=app-server\npid=12345\nlog={log}\n")
+    log.write_text("OpenAI Codex v0.177.4\n--------\nmodel: fake\n--------\n")
+    log.with_suffix(".report").write_text("完了\n")
+    # Publish the final state exactly when the watcher observes that the child exited.
+    startup = tmp / "watch-bash-env"
+    startup.write_text('kill() { printf "run_exit=0\\n" >> "$RACE_STATE"; return 1; }\n')
+    result = subprocess.run([ROOT / "bin/codex-watch", run], text=True, capture_output=True, timeout=8,
+                            env={**env, "BASH_ENV": str(startup), "RACE_STATE": str(path)})
+    assert result.returncode == 0 and "run_exit=0" in path.read_text()
+    events = [line.split(":")[0] for line in result.stdout.splitlines() if line.startswith(("VERDICT:", "EXIT:"))]
+    assert events == ["VERDICT", "EXIT"]
+
+
+def test_term(entry):
+    launch, invoke, calls = entry
+    run, _, base = launch("term", "app-server")
+    address = base.with_suffix(".steer")
+    target = wait_for(lambda: json.loads(address.read_text()))
+    state = base.with_suffix(".state")
+    fields = dict(line.split("=", 1) for line in state.read_text().splitlines())
+    os.kill(int(fields["pid"]), signal.SIGTERM)
+    pids = next(line.split()[1:] for line in calls.read_text().splitlines() if line.startswith("pids "))
+
+    def reaped():
+        for pid in pids:
+            try:
+                os.kill(int(pid), 0)
+            except ProcessLookupError:
+                continue
+            return False
+        return True
+
+    wait_for(reaped)
+    wait_for(lambda: "run_exit=143" in state.read_text().splitlines())
+    assert calls.read_text().splitlines().count("turn/interrupt") == 1
+    assert not address.exists() and not Path(target["socket"]).exists()
 
 
 @pytest.mark.parametrize("scenario,turns", [("boot", 0), ("lost", 1), ("permissions", 0)])
