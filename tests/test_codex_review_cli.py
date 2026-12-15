@@ -169,6 +169,7 @@ def test_cli_generated_prompt_requires_evidence_for_must(fake_bin: Path, tmp_pat
     assert "根拠: (C) <壊れる相手>" in conditions
     assert "根拠: (A) <件数、または数えられないときの実害の記録・再現の手順・失敗する試験>" in conditions
     assert "根拠: (B)<番号> <理由>" in conditions
+    assert "(A) は、データ・採点や集計の結果・本番・利用者に見える画面のどれかが壊れる、検査・関門・レビューが止めるべきものを通す、資格情報・個人情報が外へ出る、のどれかに当たるものに限る。壊れるのがレビューや作業のやり直しだけなら [Should] とする。" in conditions
     assert "件数が0なら [Should] とする。ただし (B) に当たるものは (B) として [Must] にできる。" in conditions
     assert "「本人の明示の要求」は本人がこの変更・この対象について述べた発言（rules・手順書の出所に引いた言葉は含まない）に当たる場合だけ。決まりに反して壊れるものがあるときは (A) の条件で判定し、壊れるのがやり直しだけなら [Should]" in conditions
     assert "同じファイルに触る別の枝・開いた課題があるだけでは (C) にしない。" in conditions
