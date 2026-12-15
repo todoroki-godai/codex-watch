@@ -53,9 +53,7 @@ _, model, thread = log_header(folder / "state" / f"{run}.log")
 _, target_thread, target_turn = json.loads((folder / "target.json").read_text())["target"]
 assert thread == target_thread
 rollout = find_rollout(codex_sessions(), thread)
-assert rollout
-active = None
-steered = False
+active, steered = None, False
 answers, commands = [], []
 usage = None
 for line, timestamp, payload in records(rollout, with_metadata=True):
