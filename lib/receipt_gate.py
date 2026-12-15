@@ -40,7 +40,7 @@ def implementation_runs(state_dir, workdir):
 
 
 
-def previous_terra_stop(state_dir, workdir):
+def previous_model_stop(state_dir, workdir, model):
     from codex_dispatch_model import MODEL_ALIASES
     from stop_ledger import classify
 
@@ -61,7 +61,7 @@ def previous_terra_stop(state_dir, workdir):
         if latest is None or tied:
             return False
         _, path, state = latest
-        if state.get('requested_model') not in ('terra', MODEL_ALIASES['terra']):
+        if state.get('requested_model') not in (model, MODEL_ALIASES[model]):
             return False
         pid = int(state['pid'])
         if pid <= 0:
@@ -80,11 +80,16 @@ def previous_terra_stop(state_dir, workdir):
             try:
                 stream = report.open(encoding='utf-8')
             except FileNotFoundError:
-                return bool(classify(''))
+                return model == 'terra' and bool(classify(''))
         with stream:
-            return bool(classify(next((line.rstrip('\r\n') for line in stream if line.strip()), '')))
+            first = next((line.rstrip('\r\n') for line in stream if line.strip()), '')
+            return bool(classify(first)) if first or model == 'terra' else False
     except (OSError, UnicodeError, ValueError, KeyError, RuntimeError):
         return False
+
+
+def previous_terra_stop(state_dir, workdir):
+    return previous_model_stop(state_dir, workdir, 'terra')
 
 
 def previous_overrun(state_dir, workdir):

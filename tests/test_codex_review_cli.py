@@ -141,7 +141,7 @@ def _run(
 
 @pytest.mark.parametrize("model,effort,expected", [("astra", None, "high"), ("gpt-6.3-astra", None, "high"), ("gpt-6.3-astra-v2", None, "high"), ("gpt-6.3-astra", "", ""), ("astra", "medium", "medium"), ("terra", None, ""), ("sol", None, ""), ("luna", None, "")])
 def test_review_effort_defaults(fake_bin, tmp_path, monkeypatch, model, effort, expected):
-    monkeypatch.setenv("CODEX_ASTRA_REASON", "② 設計判断")
+    monkeypatch.setenv("CODEX_ASTRA_REASON", "本人:Astra でお願いします")
     result = _run(fake_bin, tmp_path, review_target="issue:example-org/example-repo#1", review_goal_cut=VALID_GOAL_CUT, gate_check=False, model=model, effort=effort)
     assert result.returncode == 0, result.stderr
     capture = tmp_path / "argv.txt"

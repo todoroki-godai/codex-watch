@@ -17,8 +17,8 @@ HASH_LINE = "同じかの確かめ（作った結果・写し・反映先が元�
 ASTRA = "gpt-6.3-astra"
 SOL = "gpt-6.2-sol"
 TERRA = "gpt-6.1-terra"
-REASON = "③ 永続データ移行の復元手順に波及する"
-FIRST_DESIGN = "① データ復元設計の境界を検討する"
+REASON = "本人:Astra でお願いします"
+FIRST_DESIGN = "本人:Astra で設計をお願いします"
 DECISION_LINE = "迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、見込み超過・頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」（見込み超過は「停止: 見込み超過」）、どうしても途中で区切るなら「未完了: 続きあり」にする。"
 DESIGN_LINE = "依頼文の設計レビューの行は起動口が確かめた（対象外のときは頭がそう判断した）。~/.claude/rules にある頭向けの着手前の関門（設計レビューの有無・巡・作業枝の土台の新しさ）を自分で当て直して止まらない。作業枝の土台が古くても止まらない（本線への取り込みは頭が行う）。依頼文が個別に定めた作業枝・止まる条件には従う。"
 LOCAL_TEST_LINE = (
@@ -96,10 +96,9 @@ def check_dispatch(result, path, launcher, model, reason=None):
     assert state["requested_model"] == model and state.get("astra_reason") == reason
     model_lines = [line for line in result.stderr.splitlines() if line.startswith("モデル: ")]
     option = f"CODEX_{launcher.upper()}_MODEL"
-    guidance = ("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
-                if launcher == "review" else
-                "判断の要らない機械作業は luna、通常は terra、大事な場面・難しい作業は sol、全体の設計・設計し直しは ")
-    guidance += f"astra（理由の指定が必要）を {option} で指定"
+    guidance = ("普段の設計・相談は sol、調べものは terra、" if launcher == "review" else
+                "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、")
+    guidance += f"astra は本人の指示または sol 停止時を {option} で指定"
     assert model_lines == [f"モデル: {model}（{guidance}）"]
     return state
 
@@ -154,10 +153,8 @@ def test_missing_model_rejected_without_codex(dispatch, tmp_path, launcher, mode
     check_rejected(result, tmp_path)
     assert "拒否: モデルの指定がありません" in result.stderr
     assert option in result.stderr
-    guidance = ("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
-                "astra（理由の指定が必要）を使用してください。" if launcher == "review" else
-                "判断の要らない機械作業は luna、通常は terra、大事な場面・難しい作業は sol、\n"
-                "全体の設計・設計し直しは astra（理由の指定が必要）を使用してください。")
+    guidance = ("普段の設計・相談は sol、調べものは terra、astra は本人の指示または sol 停止時に使用してください。" if launcher == "review" else
+                "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または sol 停止時に使用してください。")
     assert guidance in result.stderr
     assert not (tmp_path / "probe").exists()
 
@@ -235,28 +232,6 @@ def test_astra_family_rejects_missing_or_non_line_reason(dispatch, tmp_path, lau
     assert "CODEX_ASTRA_REASON" in result.stderr
     assert not (tmp_path / "probe").exists()
 
-
-@pytest.mark.parametrize(("launcher", "context"), [
-    ("impl", {}), ("review", {"CODEX_REVIEW_KIND_LABEL": "コード"}),
-    ("review", {"REVIEW_TARGET": "none:fixture"}), ("review", {"CODEX_REVIEW_NO_GATE": "fixture"}),
-])
-def test_first_design_reason_requires_actual_design_round(dispatch, tmp_path, launcher, context):
-    result = dispatch(launcher, CODEX_ASTRA_REASON=FIRST_DESIGN,
-                      **{f"CODEX_{launcher.upper()}_MODEL": ASTRA}, **context)
-    check_rejected(result, tmp_path)
-    assert "設計巡1" in result.stderr
-
-
-def test_existing_must_only_round_blocks_astra_even_with_reason(dispatch, tmp_path):
-    state_dir = tmp_path / "state"
-    state_dir.mkdir()
-    earlier = state_dir / "earlier.state"
-    snapshot = "review_target=issue:example-org/example-repo#1\nkind_label=設計\nhead_sha=old-head\n"
-    earlier.write_text(snapshot)
-    result = dispatch("review", CODEX_REVIEW_MODEL=ASTRA, CODEX_ASTRA_REASON=REASON)
-    check_rejected(result, tmp_path, prior=(earlier,))
-    assert earlier.read_text() == snapshot
-    assert "Must 解消だけ" in result.stderr
 
 
 def test_review_dry_run_skips_resolution_and_dispatch(dispatch, tmp_path):

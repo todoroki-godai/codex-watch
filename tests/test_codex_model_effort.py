@@ -245,7 +245,7 @@ def _wait_for_file(path: Path, timeout_s: float = 2.0, contains: str | None = No
 
 @pytest.mark.parametrize("model,effort,expected", [("astra", None, "high"), ("gpt-6.3-astra", None, "high"), ("gpt-6.3-astra-v2", None, "high"), ("gpt-6.3-astra", "", ""), ("astra", "medium", "medium"), ("terra", None, "medium"), ("sol", None, "medium"), ("luna", None, "medium")])
 def test_impl_effort_defaults(fake_bin, tmp_path, monkeypatch, model, effort, expected):
-    monkeypatch.setenv("CODEX_ASTRA_REASON", "② 設計判断")
+    monkeypatch.setenv("CODEX_ASTRA_REASON", "本人:Astra でお願いします")
     capture = tmp_path / "argv.txt"
     result = _run_impl(fake_bin, tmp_path, argv_capture=capture, header_file=None, model_env=model, effort_env=effort)
     assert result.returncode == 0, result.stderr

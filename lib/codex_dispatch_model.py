@@ -1,9 +1,9 @@
 """Resolve a launcher model before dispatch and validate Astra's launch reason."""
 
-import json
 import os
 import re
 import sys
+from pathlib import Path
 
 from round_gate import is_single_line
 
@@ -17,22 +17,21 @@ def valid_model(model):
             and "\0" not in model and not model.startswith("-"))
 
 
-def astra_reason(model, raw, kind="", gate_json="", must_only="no"):
+def astra_reason(model, raw, workdir):
     if not ASTRA_MODEL.fullmatch(model.strip().casefold()):
         return ""
-    if must_only == "yes":
-        raise ValueError("Must 解消だけを確認する巡には Astra を使えません")
     reason = raw.strip()
-    basis = reason[1:].lstrip(" :：\t\u3000")
-    if (not is_single_line(raw) or not reason or reason[0] not in "①②③"
-            or not any(char.isalpha() for char in basis)):
-        raise ValueError("Astra には CODEX_ASTRA_REASON に ①〜③ と具体的な根拠を1行で指定してください")
-    if reason[0] == "①":
-        # The prompt's fallback round 1 is not evidence (e.g. none: or bypass).
-        round_number = json.loads(gate_json).get("total_round") if gate_json else None
-        if kind != "設計" or type(round_number) is not int or round_number != 1:
-            raise ValueError("Astra の理由①は、巡数ゲートで設計巡1が確認できたレビューに限ります")
-    return reason
+    if is_single_line(raw):
+        prefix, sep, basis = reason.partition(":")
+        if sep and basis.strip():
+            if prefix == "本人":
+                return reason
+            if prefix == "sol停止":
+                from receipt_gate import previous_model_stop
+                state_dir = Path(os.environ.get("CODEX_WATCH_DIR", str(Path.home() / ".codex-watch")))
+                if previous_model_stop(state_dir, workdir, "sol"):
+                    return reason
+    raise ValueError("Astra には CODEX_ASTRA_REASON に『本人:原文』または『sol停止:根拠』を1行で指定してください。sol停止は直前の実装を確認します")
 
 
 def model_reason(model, raw):
@@ -48,22 +47,20 @@ def model_reason(model, raw):
 
 
 def main():
-    workdir, model, model_option, *review = sys.argv[1:]
+    workdir, model, model_option, *_ = sys.argv[1:]
     if not model.strip():
         print(f"拒否: モデルの指定がありません。{model_option} を付けて起動し直してください。", file=sys.stderr)
         if model_option == "CODEX_REVIEW_MODEL":
-            print("通常は sol、全体の設計・レビューの繰り返し・設計し直しは "
-                  "astra（理由の指定が必要）を使用してください。", file=sys.stderr)
+            print("普段の設計・相談は sol、調べものは terra、astra は本人の指示または sol 停止時に使用してください。", file=sys.stderr)
         else:
-            print("判断の要らない機械作業は luna、通常は terra、大事な場面・難しい作業は sol、", file=sys.stderr)
-            print("全体の設計・設計し直しは astra（理由の指定が必要）を使用してください。", file=sys.stderr)
+            print("判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または sol 停止時に使用してください。", file=sys.stderr)
         return 2
     if not valid_model(model):
         print(f"拒否: {model_option} には有効なモデル名を1行で指定してください。", file=sys.stderr)
         return 2
     model = MODEL_ALIASES.get(model, model)
     try:
-        reason = astra_reason(model, os.environ.get("CODEX_ASTRA_REASON", ""), *review)
+        reason = astra_reason(model, os.environ.get("CODEX_ASTRA_REASON", ""), workdir)
     except ValueError as error:
         print(f"拒否: {error}", file=sys.stderr)
         return 2
