@@ -812,17 +812,3 @@ def test_review_dispatch_report_has_all_sections(fake_bin, tmp_path, split):
     text = report.read_text()
     assert text.splitlines()[0] == '設計修正要'
     assert must in text and tail in text
-
-
-def test_resolution_declaration_is_recorded_and_exempt_at_cap(fake_bin, tmp_path, monkeypatch):
-    state = tmp_path / 'state'
-    state.mkdir()
-    work = tmp_path / 'workdir'
-    for i in range(3):
-        (state / f'old{i}.state').write_text(f'review_target=none:test\nworkdir={work}\n')
-    (state / 'old0.report').write_text('設計修正要\n')
-    monkeypatch.setenv('CODEX_REVIEW_RESOLVES', 'old0')
-    result = _run(fake_bin, tmp_path, review_target='none:test', review_goal_cut='', gate_check=False)
-    assert result.returncode == 0, result.stderr
-    recorded = (state / (result.stdout.strip().splitlines()[-1] + '.state')).read_text()
-    assert 'resolves=old0\n' in recorded

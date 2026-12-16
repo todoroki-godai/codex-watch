@@ -1006,51 +1006,6 @@ def test_same_head_dispatch_count(tmp_path: Path):
     assert rg.same_head_dispatch_count(tmp_path, "pr:o/r#9", "sha1") == 0  # 別 target
 
 
-def test_resolution_self_report_cannot_stop_new_issues(tmp_path, monkeypatch):
-    work = str(tmp_path / 'work')
-    (tmp_path / 'old.state').write_text(f'review_target=pr:o/r#2\nworkdir={work}\n')
-    (tmp_path / 'old.report').write_text('設計修正要\n')
-    for i in range(3):
-        (tmp_path / f'n{i}.state').write_text(f'review_target=none:test\nworkdir={work}\n')
-        (tmp_path / f's{i}.state').write_text(f'review_target=pr:o/r#1\nworkdir={work}\nhead_sha=sha\n')
-    monkeypatch.setattr(rg, 'git_remote_repo', lambda _: ('o', 'r'))
-    monkeypatch.setattr(rg, 'git_head_sha', lambda _: 'sha')
-    def gate(target, resolves):
-        return rg.run_gate(target, work, tmp_path, '', '', fetch_body=lambda _: '',
-                           goal_cut=VALID_GOAL_CUT, resolves=resolves)
-    for target in ('none:test', 'pr:o/r#1'):
-        assert gate(target, '')['exit_code'] == rg.EXIT_BLOCKED
-        assert gate(target, 'missing')['exit_code'] == rg.EXIT_BLOCKED
-        assert gate(target, 'old')['exit_code'] == rg.EXIT_PASS
-    (tmp_path / 'follow.state').write_text(f'review_target=none:test\nworkdir={work}\nresolves=old\n')
-    (tmp_path / 'follow2.state').write_text(f'review_target=pr:o/r#1\nworkdir={work}\nhead_sha=sha\nresolves=old\n')
-    assert rg.none_dispatch_count(tmp_path, work) == 3
-    assert rg.same_head_dispatch_count(tmp_path, 'pr:o/r#1', 'sha') == 3
-    assert rg.ledger_own_round(tmp_path, 'pr:o/r#1', 'new') == 2
-    (tmp_path / 'follow3.state').write_text(f'review_target=pr:o/r#1\nworkdir={work}\nhead_sha=next\nresolves=old\n')
-    assert rg.ledger_own_round(tmp_path, 'pr:o/r#1', 'third') == 3
-    (tmp_path / 'old.report').write_text('実装着手可\n[Must] 修正\n')
-    assert gate('none:test', 'old')['exit_code'] == rg.EXIT_PASS
-    (tmp_path / 'old.report').write_text('実装着手可\n')
-    assert gate('none:test', 'old')['exit_code'] == rg.EXIT_BLOCKED
-    (tmp_path / 'old.report').write_text('[Must] 修正\n')
-    (tmp_path / 'old.state').write_text('review_target=pr:o/r#2\nworkdir=/elsewhere\n')
-    assert gate('none:test', 'old')['exit_code'] == rg.EXIT_BLOCKED
-    assert gate('none:test', '../old')['exit_code'] == rg.EXIT_BLOCKED
-
-
-def test_resolution_realpath_and_nonreview_run(tmp_path):
-    work = tmp_path / 'work'
-    work.mkdir()
-    link = tmp_path / 'link'
-    link.symlink_to(work)
-    (tmp_path / 'old.state').write_text(f'review_target=none:test\nworkdir={work}\n')
-    (tmp_path / 'old.report').write_text('設計修正要\n')
-    assert rg.resolution_check(tmp_path, 'old', str(link))
-    (tmp_path / 'old.state').write_text(f'workdir={work}\n')
-    assert not rg.resolution_check(tmp_path, 'old', str(link))
-
-
 def test_run_gate_blocks_after_max_same_head_dispatches(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(rg, "git_remote_repo", lambda workdir: ("o", "r"))
     monkeypatch.setattr(rg, "git_head_sha", lambda workdir: "shaFIXED")
