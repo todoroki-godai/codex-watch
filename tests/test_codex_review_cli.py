@@ -602,7 +602,8 @@ def test_receipt_cli_rejects_on_legacy_state_without_content_hash(tmp_path: Path
         capture_output=True, text=True, timeout=15,
     )
     assert result.returncode == 4
-    assert "旧形式" in result.stdout
+    assert "発注記録に版がありません" in result.stdout
+    assert "不足: content_hash" in result.stdout
 
 
 def test_receipt_cli_rejects_on_missing_report_file(tmp_path: Path):
