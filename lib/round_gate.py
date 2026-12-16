@@ -603,10 +603,7 @@ def resolution_check(state_dir: Path, run_id: str, workdir: str) -> bool:
         if normalize_workdir(d["workdir"]) != normalize_workdir(workdir):
             return False
         report = (state_dir / f"{run_id}.report").read_text()
-        return report.splitlines()[0].strip() == "設計修正要" or any(
-            re.match(r"^\s*(?:(?:[-#>]\s*)|(?:\*\s+)|(?:\*\*))*\[Must\](?!\s*(?:は\s*)?(?:0件|なし))\s*\S", line)
-            for line in report.splitlines()
-        )
+        return report.splitlines()[0].strip() == "設計修正要" or any("[Must]" in line for line in report.splitlines())
     except (OSError, UnicodeError, IndexError, ValueError):
         return False
 
