@@ -403,16 +403,23 @@ case "$GATE_TARGET" in
 esac
 
 warn_codex_fast_tier
+set -m
 nohup bash -c '
   log=$1 report=$2 library=$3; shift 3
-  "$@" > "$log" 2>&1
-  status=$?
+  child_pid= stopped=0
+  trap "stopped=1; if [[ -n \"\$child_pid\" ]]; then kill -TERM \"\$child_pid\" 2>/dev/null || :; fi" TERM INT
+  "$@" <&0 > "$log" 2>&1 &
+  child_pid=$!
+  if (( stopped )); then kill -TERM "$child_pid" 2>/dev/null || :; fi
+  status=0; wait "$child_pid" || status=$?
+  if (( stopped )); then wait "$child_pid" || :; status=143; fi
   source "$library"
   rebuild_report_if_needed "$log" "$report" review || true
   exit "$status"
 ' bash "$LOG_FILE" "$REPORT_FILE" "$(dirname "$GATE_PY")/report_rebuild.sh" \
   "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > /dev/null 2>&1 &
 CODEX_PID=$!
+set +m
 
 {
   echo "run_id=$RUN_ID"

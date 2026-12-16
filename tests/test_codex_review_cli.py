@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import shlex
 import stat
 import subprocess
@@ -25,6 +26,33 @@ import pytest
 
 BIN_DIR = Path(__file__).resolve().parent.parent / "bin"
 CODEX_REVIEW = BIN_DIR / "codex-review"
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_recorded_pid_forwards_stop_to_codex(fake_bin, tmp_path, sig):
+    marker = tmp_path / "signal"
+    _write_executable(fake_bin / "codex", "#!/usr/bin/env python3\n"
+        "import signal, sys, time\n"
+        "if '--version' in sys.argv: print('codex-cli 0.171.0'); sys.exit()\n"
+        "if 'app-server' in sys.argv: sys.exit()\n"
+        f"p = {str(marker)!r}\n"
+        "def stop(sig, frame):\n open(p, 'w').write('TERM'); sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "open(p, 'w').write('ready')\n"
+        "time.sleep(8)\n")
+    result = _run(fake_bin, tmp_path, review_target="none:fixture", review_goal_cut="", gate_check=False)
+    assert result.returncode == 0, result.stderr
+    state = next((tmp_path / "state").glob("*.state")).read_text()
+    pid = int(re.search(r"(?m)^pid=(\d+)$", state).group(1))
+    for _ in range(200):
+        if marker.exists(): break
+        time.sleep(.01)
+    assert marker.read_text() == "ready"
+    os.kill(pid, sig)
+    for _ in range(200):
+        if marker.read_text() == "TERM": break
+        time.sleep(.01)
+    assert marker.read_text() == "TERM"
 
 VALID_GOAL_CUT = "30.04分/周 | 根拠: pitfall #588 の実測（2026-08-26 cider-power-lp） | 取得日: 2026-08-26"
 CONFIG_MODEL_RESPONSE_SH = (
