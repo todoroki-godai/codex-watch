@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -745,3 +746,27 @@ def test_review_prompt_reaches_codex(fake_bin, tmp_path):
             break
         time.sleep(.02)
     assert 'dummy prompt' in captured.read_text()
+
+
+@pytest.mark.parametrize('split', [True, False])
+def test_review_dispatch_report_has_all_sections(fake_bin, tmp_path, split):
+    first = '設計修正要\nread_sha=' + 'a' * 40 + '\ncontent_hash=' + '1' * 64
+    must = '## 重大指摘\n[Must] 欠陥'
+    tail = '## 検証\n確認済み'
+    messages = [first, must, tail] if split else [first + '\n' + must + '\n' + tail]
+    log = 'user\n依頼\n' + ''.join('codex\n' + message + '\n' for message in messages) + 'tokens used\n10\n'
+    _write_executable(fake_bin / 'codex', '#!/bin/sh\n' + CONFIG_MODEL_RESPONSE_SH +
+                      'while [ "$1" != "-o" ]; do shift; done\n'
+                      'printf %s ' + shlex.quote(messages[-1]) + ' > "$2"\n'
+                      'printf %s ' + shlex.quote(log) + '\n')
+    result = _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False)
+    assert result.returncode == 0, result.stderr
+    report = tmp_path / 'state' / (result.stdout.strip().splitlines()[-1] + '.report')
+    for _ in range(500):
+        if report.exists() and (not split or Path(str(report) + '.raw').exists()):
+            if report.read_text().startswith('設計修正要'):
+                break
+        time.sleep(0.02)
+    text = report.read_text()
+    assert text.splitlines()[0] == '設計修正要'
+    assert must in text and tail in text

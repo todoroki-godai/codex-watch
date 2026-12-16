@@ -403,7 +403,15 @@ case "$GATE_TARGET" in
 esac
 
 warn_codex_fast_tier
-nohup "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > "$LOG_FILE" 2>&1 &
+nohup bash -c '
+  log=$1 report=$2 library=$3; shift 3
+  "$@" > "$log" 2>&1
+  status=$?
+  source "$library"
+  rebuild_report_if_needed "$log" "$report" review || true
+  exit "$status"
+' bash "$LOG_FILE" "$REPORT_FILE" "$(dirname "$GATE_PY")/report_rebuild.sh" \
+  "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" &
 CODEX_PID=$!
 
 {
