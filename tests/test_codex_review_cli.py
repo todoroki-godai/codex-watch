@@ -748,6 +748,20 @@ def test_review_prompt_reaches_codex(fake_bin, tmp_path):
     assert 'dummy prompt' in captured.read_text()
 
 
+def test_captured_dispatch_returns_before_codex_finishes(fake_bin, tmp_path):
+    _write_executable(fake_bin / 'codex', '#!/bin/sh\n' + CONFIG_MODEL_RESPONSE_SH +
+                      'touch "$(dirname "$ARGV_CAPTURE_FILE")/started"\nsleep 5\n'
+                      'touch "$(dirname "$ARGV_CAPTURE_FILE")/finished"\n')
+    result = _run(fake_bin, tmp_path, review_target='none:fixture', review_goal_cut='', gate_check=False)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'state' / f'{result.stdout.strip()}.state').is_file()
+    for _ in range(100):
+        if (tmp_path / 'started').exists(): break
+        time.sleep(.01)
+    assert (tmp_path / 'started').exists()
+    assert not (tmp_path / 'finished').exists()
+
+
 @pytest.mark.parametrize('split', [True, False])
 def test_review_dispatch_report_has_all_sections(fake_bin, tmp_path, split):
     first = '設計修正要\nread_sha=' + 'a' * 40 + '\ncontent_hash=' + '1' * 64

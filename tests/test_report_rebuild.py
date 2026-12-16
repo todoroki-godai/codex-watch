@@ -76,6 +76,15 @@ def test_first_verdict_section_keeps_later_verdict_sections(tmp_path):
     assert rg.check_receipt(SHA, HASH, text).status == 'ok'
 
 
+def test_user_prefix_in_split_review_is_body(tmp_path):
+    header = f'設計修正要\nread_sha={SHA}\ncontent_hash={HASH}'
+    log = f'user\n依頼\ncodex\n{header}\nhook: done\ncodex\nuser_id=42\n[Must] 修正\nhook: done\ncodex\n末尾\n## 過剰の点検\nなし\n'
+    text, verdict, _ = rebuild(tmp_path, log, '末尾')
+    assert text == f'{header}\n\nuser_id=42\n[Must] 修正\n\n末尾\n## 過剰の点検\nなし'
+    assert verdict == '設計修正要'
+    assert rg.check_receipt(SHA, HASH, text).status == 'ok'
+
+
 def test_impl_report_keeps_mtime_until_content_changes(tmp_path):
     log = tmp_path / 'run.log'
     report = tmp_path / 'run.report'

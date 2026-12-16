@@ -411,7 +411,7 @@ nohup bash -c '
   rebuild_report_if_needed "$log" "$report" review || true
   exit "$status"
 ' bash "$LOG_FILE" "$REPORT_FILE" "$(dirname "$GATE_PY")/report_rebuild.sh" \
-  "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" &
+  "$CODEX_LAUNCH_EXECUTABLE" exec -C "$WORKDIR" -s read-only ${CODEX_CLI_ARGS[@]+"${CODEX_CLI_ARGS[@]}"} ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" - < "$EFFECTIVE_PROMPT" > /dev/null 2>&1 &
 CODEX_PID=$!
 
 {
