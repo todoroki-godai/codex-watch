@@ -592,6 +592,22 @@ def missing_preview_checks(prompt: str, round_no: int) -> list[str]:
     return [item for item in required if item not in best]
 
 
+def resolution_check(state_dir: Path, run_id: str, workdir: str) -> bool:
+    # 自己申告であり、新しい論点が混ざっていても機械では止められない。
+    if not re.fullmatch(r"[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,159}", run_id):
+        return False
+    try:
+        d = read_state_file(state_dir / f"{run_id}.state")
+        if not d.get("review_target") or not workdir or not d.get("workdir"):
+            return False
+        if normalize_workdir(d["workdir"]) != normalize_workdir(workdir):
+            return False
+        report = (state_dir / f"{run_id}.report").read_text()
+        return report.splitlines()[0].strip() == "設計修正要" or any("[Must]" in line for line in report.splitlines())
+    except (OSError, UnicodeError, IndexError, ValueError):
+        return False
+
+
 def same_head_dispatch_count(state_dir: Path, target_key: str, head_sha: str) -> int:
     """同一 target × 同一 HEAD（＝同一巡）に対する既存の発注本数（state ファイル数）。
 
@@ -606,7 +622,7 @@ def same_head_dispatch_count(state_dir: Path, target_key: str, head_sha: str) ->
     for p in state_dir.glob("*.state"):
         d = read_state_file(p)
         if d.get("review_target") == target_key and d.get("head_sha") == head_sha:
-            if dispatch_produced_nothing(d):
+            if dispatch_produced_nothing(d) or resolution_check(state_dir, d.get("resolves", ""), d.get("workdir", "")):
                 continue
             count += 1
     return count
@@ -675,7 +691,7 @@ def none_dispatch_count(state_dir: Path, workdir: str) -> int:
         if normalize_workdir(d.get("workdir", "")) != target_workdir:
             continue
         rt = d.get("review_target", "")
-        if rt.startswith("none:"):
+        if rt.startswith("none:") and not resolution_check(state_dir, d.get("resolves", ""), d.get("workdir", "")):
             count += 1
     return count
 
@@ -1259,6 +1275,7 @@ def run_gate(
     mandatory_gate: str = "",
     prerelease_record: str = "",
     kind_label: str = "",
+    resolves: str = "",
 ) -> dict:
     """判定のみを行い、副作用（body 追記・state 書込）は行わない。呼び出し側（bash）が
     exit code を見て dispatch の可否を決め、通過時に record を別途呼ぶ。
@@ -1325,7 +1342,7 @@ def run_gate(
     none_reason = is_none_target(target_raw)
     if none_reason is not None:
         n = none_dispatch_count(state_dir, workdir)
-        if n >= MAX_NONE_DISPATCHES:
+        if n >= MAX_NONE_DISPATCHES and not resolution_check(state_dir, resolves, workdir):
             return {
                 "status": "blocked",
                 "exit_code": EXIT_BLOCKED,
@@ -1390,7 +1407,7 @@ def run_gate(
     # 「確定した集合へ出すぶんは1巡」）。束ね判定（total_round の計算）自体は変えず、
     # 束ねられた同一巡の中で無制限に発注できてしまう抜け道だけを別途塞ぐ。
     existing_same_head = same_head_dispatch_count(state_dir, target.key(), pending_head)
-    if existing_same_head >= MAX_SAME_HEAD_DISPATCHES:
+    if existing_same_head >= MAX_SAME_HEAD_DISPATCHES and not resolution_check(state_dir, resolves, workdir):
         return {
             "status": "blocked",
             "exit_code": EXIT_BLOCKED,
@@ -1566,6 +1583,7 @@ def main(argv: list[str] | None = None) -> int:
                 mandatory_gate=args.mandatory_gate,
                 prerelease_record=args.prerelease_record,
                 kind_label=args.kind_label,
+                resolves=os.environ.get("CODEX_REVIEW_RESOLVES", ""),
             )
             if args.reserve_run_id:
                 snapshot = json.loads(args.snapshot)

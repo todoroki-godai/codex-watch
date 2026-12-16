@@ -25,6 +25,7 @@ LABEL="${3:-review}"
 [[ "$WORKDIR" = /* ]] || { echo "対象ディレクトリは絶対パスで指定してください: $WORKDIR" >&2; exit 2; }
 [[ -d "$WORKDIR" ]] || { echo "対象ディレクトリがありません: $WORKDIR" >&2; exit 2; }
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_codex_common.sh"
+[[ -z "${CODEX_REVIEW_RESOLVES:-}" || "${CODEX_REVIEW_RESOLVES}" =~ ^[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,159}$ ]] || { echo 'CODEX_REVIEW_RESOLVES: invalid run id' >&2; exit 2; }
 check_workdir_disk_space "$WORKDIR"
 [[ -f "$PROMPT_FILE" ]] || { echo "プロンプトファイルがありません: $PROMPT_FILE" >&2; exit 2; }
 
@@ -441,6 +442,7 @@ set +m
   echo "started_at=$(date +%s)"
   echo "started_at_human=$(date '+%Y-%m-%d %H:%M:%S')"
   echo "review_target=$GATE_TARGET"
+  printf 'resolves=%s\n' "${CODEX_REVIEW_RESOLVES:-}"
   echo "round=$GATE_ROUND"
   echo "head_sha=$GATE_HEAD"
   echo "content_hash=$CONTENT_HASH"
