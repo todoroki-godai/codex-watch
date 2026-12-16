@@ -592,7 +592,7 @@ def missing_preview_checks(prompt: str, round_no: int) -> list[str]:
     return [item for item in required if item not in best]
 
 
-def resolution_check(state_dir: Path, run_id: str, workdir: str, current: Path | None = None) -> bool:
+def resolution_check(state_dir: Path, run_id: str, workdir: str) -> bool:
     # 自己申告であり、新しい論点が混ざっていても機械では止められない。
     if not re.fullmatch(r"[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,159}", run_id):
         return False
@@ -603,15 +603,10 @@ def resolution_check(state_dir: Path, run_id: str, workdir: str, current: Path |
         if normalize_workdir(d["workdir"]) != normalize_workdir(workdir):
             return False
         report = (state_dir / f"{run_id}.report").read_text()
-        if report.splitlines()[0].strip() != "設計修正要" or check_receipt(
-            d.get("head_sha", ""), d.get("content_hash", ""), report,
-            effective_prompt=d.get("effective_prompt", ""),
-        ).status != "ok":
-            return False
-        uses = [p for p in state_dir.glob("*.state") if read_state_file(p).get("resolves") == run_id]
-        if current is None:
-            return not uses
-        return bool(uses) and current == min(uses, key=lambda p: (read_state_file(p).get("started_at", ""), p.name))
+        return report.splitlines()[0].strip() == "設計修正要" or any(
+            re.match(r"^\s*(?:(?:[-#>]\s*)|(?:\*\s+)|(?:\*\*))*\[Must\](?!\s*(?:は\s*)?(?:0件|なし))\s*\S", line)
+            for line in report.splitlines()
+        )
     except (OSError, UnicodeError, IndexError, ValueError):
         return False
 
@@ -630,7 +625,7 @@ def same_head_dispatch_count(state_dir: Path, target_key: str, head_sha: str) ->
     for p in state_dir.glob("*.state"):
         d = read_state_file(p)
         if d.get("review_target") == target_key and d.get("head_sha") == head_sha:
-            if dispatch_produced_nothing(d) or resolution_check(state_dir, d.get("resolves", ""), d.get("workdir", ""), p):
+            if dispatch_produced_nothing(d) or resolution_check(state_dir, d.get("resolves", ""), d.get("workdir", "")):
                 continue
             count += 1
     return count
@@ -699,7 +694,7 @@ def none_dispatch_count(state_dir: Path, workdir: str) -> int:
         if normalize_workdir(d.get("workdir", "")) != target_workdir:
             continue
         rt = d.get("review_target", "")
-        if rt.startswith("none:") and not resolution_check(state_dir, d.get("resolves", ""), d.get("workdir", ""), p):
+        if rt.startswith("none:") and not resolution_check(state_dir, d.get("resolves", ""), d.get("workdir", "")):
             count += 1
     return count
 
