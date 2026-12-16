@@ -415,10 +415,13 @@ def check_receipt(
     """
     try:
         if not expected_head_sha or not expected_content_hash:
+            missing = "、".join(name for name, value in (
+                ("head_sha", expected_head_sha), ("content_hash", expected_content_hash),
+            ) if not value)
             return ReceiptCheck(
                 "rejected",
-                "旧形式の state です（head_sha または content_hash が記録されていません）。"
-                "判定不能のため受領不可とします。",
+                f"停止。レビューの発注記録に版がありません（不足: {missing}）。"
+                "CODEX_REVIEW_NO_GATE を外して取り直してください。",
             )
         if expected_content_hash.lower() == EMPTY_SHA256:
             return ReceiptCheck("rejected", "照合不能: 発注時の content_hash が空入力の値です（計算失敗または旧形式 state）。再発注してください。")

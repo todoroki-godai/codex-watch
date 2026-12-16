@@ -604,14 +604,36 @@ def test_check_receipt_rejects_legacy_state_missing_expected_sha():
     report = f"実装着手可\nread_sha={SHA_A}\ncontent_hash={HASH_A}\n"
     result = rg.check_receipt("", HASH_A, report)
     assert result.status == "rejected"
-    assert "旧形式" in result.reason
+    assert "不足: head_sha）" in result.reason
 
 
 def test_check_receipt_rejects_legacy_state_missing_expected_hash():
     report = f"実装着手可\nread_sha={SHA_A}\ncontent_hash={HASH_A}\n"
     result = rg.check_receipt(SHA_A, "", report)
     assert result.status == "rejected"
-    assert "旧形式" in result.reason
+    assert "不足: content_hash）" in result.reason
+
+
+@pytest.mark.parametrize("state,missing", [
+    (f"head_sha=\ncontent_hash={HASH_A}\n", "head_sha"),
+    (f"head_sha={SHA_A}\ncontent_hash=\n", "content_hash"),
+    ("head_sha=\ncontent_hash=\n", "head_sha、content_hash"),
+    (f"content_hash={HASH_A}\n", "head_sha"),
+    (f"head_sha={SHA_A}\n", "content_hash"),
+    ("", "head_sha、content_hash"),
+])
+def test_receipt_cli_missing_version(tmp_path, capsys, monkeypatch, state, missing):
+    state_file, report_file = tmp_path / "state", tmp_path / "report"
+    state_file.write_text(state)
+    report_file.write_text(f"実装着手可\nread_sha={SHA_A}\ncontent_hash={HASH_A}\n")
+    monkeypatch.setattr(sys, "argv", ["round_gate.py", "receipt", "--state-file", str(state_file),
+                                     "--report", str(report_file), "--json"])
+    assert rg.main() == rg.EXIT_BLOCKED
+    import json
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "rejected", "reason": f"停止。レビューの発注記録に版がありません（不足: {missing}）。"
+                                        "CODEX_REVIEW_NO_GATE を外して取り直してください。",
+    }
 
 
 def test_check_receipt_rejects_missing_claim():
