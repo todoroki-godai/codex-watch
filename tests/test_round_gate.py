@@ -1033,6 +1033,9 @@ def test_resolution_self_report_cannot_stop_new_issues(tmp_path, monkeypatch):
     assert gate('none:test', 'old')['exit_code'] == rg.EXIT_PASS
     (tmp_path / 'old.report').write_text('実装着手可\n')
     assert gate('none:test', 'old')['exit_code'] == rg.EXIT_BLOCKED
+    for report in ('実装着手可\n[Must] 0件\n', '実装着手可\n前巡の [Must] は解消\n'):
+        (tmp_path / 'old.report').write_text(report)
+        assert gate('none:test', 'old')['exit_code'] == rg.EXIT_BLOCKED
     (tmp_path / 'old.report').write_text('[Must] 修正\n')
     (tmp_path / 'old.state').write_text('review_target=pr:o/r#2\nworkdir=/elsewhere\n')
     assert gate('none:test', 'old')['exit_code'] == rg.EXIT_BLOCKED
