@@ -442,7 +442,7 @@ set +m
   echo "started_at=$(date +%s)"
   echo "started_at_human=$(date '+%Y-%m-%d %H:%M:%S')"
   echo "review_target=$GATE_TARGET"
-  printf 'resolves=%s\n' "${CODEX_REVIEW_RESOLVES:-}"
+  printf 'resolves=%s\n' "$(PYTHONPATH="$(dirname "$GATE_PY")" python3 -c 'import sys; from pathlib import Path; from round_gate import canonical_resolution; print(canonical_resolution(Path(sys.argv[1]), sys.argv[2]))' "$STATE_DIR" "${CODEX_REVIEW_RESOLVES:-}")"
   echo "round=$GATE_ROUND"
   echo "head_sha=$GATE_HEAD"
   echo "content_hash=$CONTENT_HASH"

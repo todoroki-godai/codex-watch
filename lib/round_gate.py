@@ -592,23 +592,32 @@ def missing_preview_checks(prompt: str, round_no: int) -> list[str]:
     return [item for item in required if item not in best]
 
 
+def canonical_resolution(state_dir: Path, run_id: str) -> str:
+    matches = [p.stem for p in state_dir.glob("*.state") if p.stem.lower() == run_id.lower()]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def resolution_check(state_dir: Path, run_id: str, workdir: str, current: Path | None = None) -> bool:
-    # 自己申告であり、新しい論点が混ざっていても機械では止められない。
+    # 自己申告。新論点は検出できず、同時発注はロックしないため同じ例外を使える。
     if not re.fullmatch(r"[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,159}", run_id):
         return False
     try:
+        run_id = canonical_resolution(state_dir, run_id)
+        if not run_id:
+            return False
         d = read_state_file(state_dir / f"{run_id}.state")
         if not d.get("review_target") or not workdir or not d.get("workdir"):
             return False
         if normalize_workdir(d["workdir"]) != normalize_workdir(workdir):
             return False
-        report = (state_dir / f"{run_id}.report").read_text()
+        with (state_dir / f"{run_id}.report").open(newline="") as report_file:
+            report = report_file.read()
         if report.splitlines()[0].strip() != "設計修正要" or check_receipt(
             d.get("head_sha", ""), d.get("content_hash", ""), report,
             effective_prompt=d.get("effective_prompt", ""),
         ).status != "ok":
             return False
-        uses = [p for p in state_dir.glob("*.state") if read_state_file(p).get("resolves") == run_id]
+        uses = [p for p in state_dir.glob("*.state") if canonical_resolution(state_dir, read_state_file(p).get("resolves", "")) == run_id]
         if current is None:
             return not uses
         return bool(uses) and current == min(uses, key=lambda p: (read_state_file(p).get("started_at", ""), p.name))

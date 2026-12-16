@@ -10,10 +10,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CHANGED = ['lib/round_gate.py', 'bin/codex-review', 'tests/test_round_gate.py', 'tests/test_codex_review_cli.py']
 CASES = [
+    ('case-identity', 'canonical_resolution(state_dir, read_state_file(p).get("resolves", "")) == run_id',
+     'read_state_file(p).get("resolves", "") == run_id', 'read_state_file(p).get("resolves", "") == run_id', True),
+    ('newline-normalized', '(state_dir / f"{run_id}.report").open(newline="") as report_file:',
+     '(state_dir / f"{run_id}.report").open() as report_file:', '.open() as report_file:', True),
     ('declaration-counted', 'if n >= MAX_NONE_DISPATCHES and not resolution_check(state_dir, resolves, workdir):',
      'if n >= MAX_NONE_DISPATCHES:', 'if n >= MAX_NONE_DISPATCHES:', True),
-    ('missing-exempt', 'd = read_state_file(state_dir / f"{run_id}.state")',
-     'd = read_state_file(state_dir / f"{run_id}.state")\n        if not d: return True', 'if not d: return True', True),
+    ('missing-exempt', 'if not run_id:\n            return False',
+     'if not run_id:\n            return True', 'return True', True),
     ('wrong-workdir', 'if normalize_workdir(d["workdir"]) != normalize_workdir(workdir):',
      'if False and normalize_workdir(d["workdir"]) != normalize_workdir(workdir):', 'if False and normalize_workdir', True),
     ('verdict', 'report.splitlines()[0].strip() != "設計修正要"', 'False', 'if False or check_receipt', True),

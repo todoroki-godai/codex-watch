@@ -821,7 +821,7 @@ def test_resolution_declaration_is_recorded_and_exempt_at_cap(fake_bin, tmp_path
     for i in range(3):
         (state / f'old{i}.state').write_text(f'review_target=none:test\nworkdir={work}\nhead_sha={"a" * 40}\ncontent_hash={"b" * 64}\n')
     (state / 'old0.report').write_text(f'設計修正要\nread_sha={"a" * 40}\ncontent_hash={"b" * 64}\n')
-    monkeypatch.setenv('CODEX_REVIEW_RESOLVES', 'old0')
+    monkeypatch.setenv('CODEX_REVIEW_RESOLVES', 'OLD0')
     result = _run(fake_bin, tmp_path, review_target='none:test', review_goal_cut='', gate_check=False)
     assert result.returncode == 0, result.stderr
     recorded = (state / (result.stdout.strip().splitlines()[-1] + '.state')).read_text()
