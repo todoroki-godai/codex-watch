@@ -340,6 +340,14 @@ def test_find_rollout_jsonl(tmp_path: Path):
     assert found == target
 
 
+def test_find_archived_rollout_jsonl(tmp_path: Path):
+    archive = tmp_path / "archived_sessions"
+    archive.mkdir()
+    target = archive / "rollout-2026-uuid.jsonl"
+    target.write_text('{"total_token_usage":{"total_tokens":42}}')
+    assert rg.compute_backfill_value("session id: uuid\n", tmp_path / "sessions")[0] == "42"
+
+
 def test_extract_total_tokens_from_jsonl_takes_last():
     text = (
         '{"a":1,"total_token_usage":{"input_tokens":1,"total_tokens":100}}\n'

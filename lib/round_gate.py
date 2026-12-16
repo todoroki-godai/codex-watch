@@ -969,10 +969,13 @@ def extract_session_id(log_text: str) -> str | None:
 
 
 def find_rollout_jsonl(sessions_dir: Path, session_id: str) -> Path | None:
-    if not session_id or not sessions_dir.is_dir():
+    if not session_id:
         return None
-    matches = sorted(sessions_dir.glob(f"**/rollout-*{session_id}*.jsonl"))
-    return matches[0] if matches else None
+    for root in (sessions_dir, sessions_dir.parent / "archived_sessions"):
+        matches = sorted(root.glob(f"**/rollout-*{session_id}*.jsonl"))
+        if matches:
+            return matches[0]
+    return None
 
 
 def extract_total_tokens_from_jsonl(text: str) -> int | None:

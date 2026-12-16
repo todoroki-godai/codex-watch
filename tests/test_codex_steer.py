@@ -21,6 +21,11 @@ def fake():
     with open(os.environ["CALLS"], "a", buffering=1) as calls:
         mode, scenario = sys.argv[1], os.environ["SCENARIO"]
         calls.write(mode + "\n")
+        if mode == "archive":
+            calls.write(sys.argv[2] + "\n")
+            if scenario == "archive-fail":
+                sys.exit(1)
+            return
         if mode == "exec":
             report = Path(sys.argv[sys.argv.index("-o") + 1])
             print("OpenAI Codex v0.177.4\n--------\nmodel: fake\nsession id: tid\n--------")
@@ -65,7 +70,7 @@ def fake():
                 assert params["serviceTier"] == "default"
                 if scenario == "lost":
                     return
-                if scenario == "overrun":
+                if scenario in ("overrun", "archive-fail"):
                     finish("停止: 見込み超過")
                 if scenario == "exhausted":
                     finish(" \t未完了: 続きあり ")
@@ -107,7 +112,8 @@ def entry(sandbox):  # noqa: F811
     calls = tmp / "calls"
     env.update(CODEX_SUMMARY="#0", CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_NO_BROWSER="1",
                CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1", CODEX_IMPL_MODEL="gpt-6.2-sol", CODEX_MODEL_REASON="試験の判断",
-               CALLS=str(calls), MUTATION_HIT=os.environ.get("MUTATION_HIT", str(tmp / "unused-hit")))
+               CODEX_HOME=str(tmp / "codex-home"), CALLS=str(calls),
+               MUTATION_HIT=os.environ.get("MUTATION_HIT", str(tmp / "unused-hit")))
 
     def invoke(program, *args):
         return subprocess.run([str(root / "bin" / ("codex-" + program)), *map(str, args)],
@@ -164,6 +170,19 @@ def test_default_transport(entry):
     expected = "app-server"
     assert f"transport={expected}" in base.with_suffix(".state").read_text().splitlines()
     assert calls.read_text().splitlines()[0] == expected
+
+
+@pytest.mark.parametrize("scenario,turns", [("exhausted", 4), ("archive-fail", 1)])
+def test_archive_after_final_turn(entry, scenario, turns):
+    launch, invoke, calls = entry
+    run, _, base = launch(scenario, "app-server")
+    watch_done(invoke, run, base)
+    history = calls.read_text().splitlines()
+    assert history.count("turn/start") == turns
+    assert history[-2:] == ["archive", "tid"]
+    assert "run_exit=0" in base.with_suffix(".state").read_text().splitlines()
+    if scenario == "archive-fail":
+        assert "スレッドの archive に失敗: tid" in base.with_suffix(".log").read_text()
 
 
 @pytest.mark.parametrize("prefix,tid", [

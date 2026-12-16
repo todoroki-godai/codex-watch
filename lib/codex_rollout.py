@@ -60,7 +60,9 @@ def find_rollouts(sessions, session_ids):
     for suffix in (".jsonl", ".jsonl.zst"):
         if not remaining:
             break
-        for path in sessions.rglob(f"rollout-*{suffix}"):
+        paths = (path for root in (sessions, sessions.parent / "archived_sessions")
+                 for path in root.rglob(f"rollout-*{suffix}"))
+        for path in paths:
             stem = path.name[len("rollout-"):-len(suffix)]
             for length in lengths:
                 session_id = stem[-length:]

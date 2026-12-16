@@ -110,6 +110,15 @@ def test_compressed_record_without_zstd_is_missing(report, tmp_path):
     assert "記録なし（token_count が無い）\t1\n" in run(path=tmp_path)
 
 
+def test_archived_rollout(report):
+    run_file, run, week, _ = report
+    path = run_file(1)
+    archive = path.parents[4] / "archived_sessions"
+    archive.mkdir()
+    path.rename(archive / path.name)
+    assert f"{week}\tgpt-6.2-sol\timpl\t0.171.1\ton:autoverified\t1\t2/2" in run()
+
+
 @pytest.mark.skipif(shutil.which("zstd") is None, reason="zstd is not installed")
 def test_compressed_rollout_read_without_cache(report):
     run_file, run, week, _ = report

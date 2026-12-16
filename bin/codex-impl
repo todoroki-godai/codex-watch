@@ -476,6 +476,13 @@ run_codex() {
       break
     fi
   done
+  if [[ "$TRANSPORT" == app-server ]]; then
+    session_id="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
+      'from pathlib import Path; import sys; from codex_rollout import log_header; print(log_header(Path(sys.argv[1]))[2] or "")' "$LOG_FILE")" || session_id=''
+    if [[ -n "$session_id" ]] && ! "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; then
+      printf 'スレッドの archive に失敗: %s\n' "$session_id"
+    fi
+  fi
   rm -f "$next_report" || :
   printf 'continue_count=%s\n' "$count" >> "$STATE_FILE"
   if [[ -n "$BROWSER_PORT" ]]; then
