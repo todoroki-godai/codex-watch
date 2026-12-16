@@ -179,6 +179,8 @@ def test_archive_after_final_turn(entry, scenario, turns):
     watch_done(invoke, run, base)
     history = calls.read_text().splitlines()
     assert history.count("turn/start") == turns
+    assert history.count("archive") == 1
+    assert history.index("archive") > max(i for i, call in enumerate(history) if call == "turn/start")
     assert history[-2:] == ["archive", "tid"]
     assert "run_exit=0" in base.with_suffix(".state").read_text().splitlines()
     if scenario == "archive-fail":
