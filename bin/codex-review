@@ -389,7 +389,7 @@ case "$GATE_TARGET" in
   pr:*|issue:*|none:*)
     if [[ -n "$GATE_HEAD" ]]; then
       # stderr を捨てない: 計算失敗（例: 非UTF-8/巨大差分でのタイムアウト等）を発注直後に
-      # 気づけないと、受領時に「旧形式の state」という誤った理由で永久 rejected になる
+      # 気づけないと、受領時に「発注記録に版がありません」という理由で永久 rejected になる
       # （2026-09-21 レビュー2巡目 [Must]1）。失敗しても発注自体は止めない（既存方針を維持）。
       CONTENT_HASH_ERR="$(mktemp "$STATE_DIR/$RUN_ID.content_hash_err.XXXXXX")"
       CONTENT_HASH="$(python3 "$GATE_PY" content-hash --workdir "$WORKDIR" 2>"$CONTENT_HASH_ERR" || true)"
