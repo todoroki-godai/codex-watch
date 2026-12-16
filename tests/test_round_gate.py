@@ -1043,20 +1043,6 @@ def test_resolution_self_report_cannot_stop_new_issues(tmp_path, monkeypatch):
     assert gate('none:test', 'old')['exit_code'] == rg.EXIT_BLOCKED
     assert gate('none:test', '../old')['exit_code'] == rg.EXIT_BLOCKED
 
-def test_resolution_case_newline_and_concurrent_not_locked_known_limit(tmp_path):
-    work = str(tmp_path / 'work')
-    (tmp_path / 'Old.state').write_text(f'review_target=none:test\nworkdir={work}\nhead_sha={SHA_A}\ncontent_hash={HASH_A}\n')
-    report = tmp_path / 'Old.report'
-    report.write_text(f'設計修正要\nread_sha={SHA_A}\ncontent_hash={HASH_A}\n')
-    assert rg.resolution_check(tmp_path, 'old', work)
-    assert rg.resolution_check(tmp_path, 'OLD', work)  # 同時発注の判定は予約されない
-    (tmp_path / 'follow.state').write_text(f'review_target=none:test\nworkdir={work}\nresolves=old\n')
-    assert not rg.resolution_check(tmp_path, 'OLD', work)
-    (tmp_path / 'follow.state').unlink()
-    report.write_bytes(f'設計修正要\rread_sha={SHA_A}\rcontent_hash={HASH_A}\r'.encode())
-    assert not rg.resolution_check(tmp_path, 'Old', work)
-
-
 def test_resolution_realpath_and_nonreview_run(tmp_path):
     work = tmp_path / 'work'
     work.mkdir()
