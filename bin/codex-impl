@@ -19,6 +19,7 @@
 # 使い方:
 #   codex-impl <worktree絶対パス> <プロンプトファイル> [ラベル]
 #   codex-impl --continue <止まった run id> <プロンプトファイル> [ラベル]
+#   同じ課題・作業場所の停止／未完了 run が24時間以内にあれば、--continue で続ける（モデル変更時も同じ）。
 #   この版より前に停止した run は会話 ID が記録されていないため続けられません。
 # 出力:
 #   run id を1行で返す。以降 codex-status <run id> / codex-watch <run id> で観測する。
@@ -63,8 +64,8 @@ try:
         first = report.readline()
 except (OSError, UnicodeError):
     first = ''
-if not first.startswith('停止:'):
-    refuse('元の run の報告1行目が「停止:」ではありません')
+if not (first.startswith('停止:') or first.strip() == '未完了: 続きあり'):
+    refuse('元の run の報告1行目が「停止:」または「未完了: 続きあり」ではありません')
 session = state.get('session_id', '')
 if session_from(f'session id: {session}') != session:
     refuse('元の run に有効な会話 ID がありません（この版より前の run には記録されていません）')
@@ -156,6 +157,55 @@ if [[ "${CODEX_IMPL_ALLOW_MAIN:-0}" != "1" ]]; then
     echo "  対処: git -C <repo> worktree add -b <branch> <絶対path> origin/<既定branch> で隔離してから渡す。" >&2
     echo "  意図的に無効化する場合のみ CODEX_IMPL_ALLOW_MAIN=1 を付けて再実行してください。" >&2
     exit 3
+  fi
+fi
+
+if [[ -z "$CONTINUED_FROM" && -n "$WORKTREE_ID" ]]; then
+  ISSUE="$(_codex_summary_normalized issue_value)" || ISSUE=0
+  if [[ -n "${ISSUE//0/}" ]]; then
+    PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$STATE_DIR" "$WORKTREE_ID" "$ISSUE" "$PROMPT_FILE" <<'PYSAMEISSUE'
+from pathlib import Path
+import re
+import shlex
+import sys
+import time
+
+from codex_rollout import session_from
+from round_gate import read_state_file
+
+directory, worktree, issue, prompt = sys.argv[1:]
+cutoff = time.time() - 86400
+continued = set()
+candidates = []
+for path in Path(directory).glob('*.state'):
+    try:
+        state = read_state_file(path, strict=True)
+        continued.add(state.get('continued_from'))
+        if (state.get('worktree_id') != worktree or state.get('run_id') != path.stem
+                or 'run_exit' not in state or state.get('archived') == '1'):
+            continue
+        session = state.get('session_id', '')
+        if session_from(f'session id: {session}') != session:
+            continue
+        match = re.search(r'#([0-9]+)', state.get('summary', ''))
+        if not match or match[1].lstrip('0') != issue.lstrip('0'):
+            continue
+        ended = path.stat().st_mtime
+        if ended < cutoff:
+            continue
+        with path.with_suffix('.report').open(encoding='utf-8') as report:
+            first = report.readline()
+        if first.startswith('停止:') or first.strip() == '未完了: 続きあり':
+            candidates.append((ended, path.stem))
+    except (OSError, UnicodeError):
+        continue
+
+for _, run in sorted(candidates, reverse=True):
+    if run not in continued:
+        print(f'拒否: 同じ課題・作業場所の会話が残っています。\n'
+              f'codex-impl --continue {shlex.quote(run)} {shlex.quote(prompt)}', file=sys.stderr)
+        sys.exit(2)
+PYSAMEISSUE
   fi
 fi
 
@@ -544,13 +594,14 @@ run_codex() {
       break
     fi
   done
-  local first_line=''
+  local first_line='' resumable=0
   if [[ -f "$REPORT_FILE" ]]; then IFS= read -r first_line < "$REPORT_FILE" || :; fi
-  if [[ "$TRANSPORT" == app-server || "$first_line" == 停止:* ]]; then
+  if [[ "$first_line" == 停止:* ]] || codex_report_unfinished "$REPORT_FILE"; then resumable=1; fi
+  if [[ "$TRANSPORT" == app-server ]] || (( resumable )); then
     session_id="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
       'from pathlib import Path; import sys; from codex_rollout import log_header; print(log_header(Path(sys.argv[1]))[2] or "")' "$LOG_FILE")" || session_id=''
     if [[ -n "$session_id" ]]; then
-      if [[ "$first_line" == 停止:* ]] || { [[ -n "$CONTINUED_FROM" ]] && (( status != 0 || stopped )); }; then
+      if (( resumable )) || { [[ -n "$CONTINUED_FROM" ]] && (( status != 0 || stopped )); }; then
         printf 'session_id=%s\n' "$session_id" >> "$STATE_FILE"
       elif ! "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; then
         printf 'スレッドの archive に失敗: %s\n' "$session_id"
@@ -585,7 +636,8 @@ cutoff = time.time() - 24 * 60 * 60
 
 def stopped(path):
     with path.with_suffix('.report').open(encoding='utf-8') as report:
-        return report.readline().startswith('停止:')
+        first = report.readline()
+        return first.startswith('停止:') or first.strip() == '未完了: 続きあり'
 
 def eligible(path):
     state = read_state_file(path, strict=True)

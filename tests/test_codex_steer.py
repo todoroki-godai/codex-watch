@@ -38,7 +38,7 @@ def fake():
                     calls.write(json.dumps([sys.argv[-3:], prompt]) + "\n")
                 report.write_text("停止: 判断待ち\n" if scenario == "stopped" else "完了\n")
                 return
-            report.write_text("完了\n" if "resume" in sys.argv else "未完了: 続きあり\n")
+            report.write_text("完了\n" if "resume" in sys.argv and scenario != "exhausted" else "未完了: 続きあり\n")
             return
         if scenario == "boot":
             return
@@ -206,12 +206,19 @@ def linked_tree(sandbox):  # noqa: F811
 
 
 @pytest.mark.parametrize("transport", ["app-server", "exec"])
-def test_continue_stopped(entry, linked_tree, transport):
+@pytest.mark.parametrize("scenario", ["stopped", pytest.param("exhausted", id="unfinished")])
+def test_continue_stopped(entry, linked_tree, transport, scenario, sandbox):
     launch, invoke, calls = entry
-    source, _, base = launch("stopped", transport, workdir=linked_tree)
+    sandbox[3]["CODEX_SUMMARY"] = "#114 継続"
+    source, _, base = launch(scenario, transport, workdir=linked_tree)
     watch_done(invoke, source, base)
-    assert "session_id=tid" in base.with_suffix(".state").read_text().splitlines()
+    state_file = base.with_suffix(".state")
+    wait_for(lambda: "run_exit=0" in state_file.read_text().splitlines())
+    assert "session_id=tid" in state_file.read_text().splitlines()
     assert "archive" not in calls.read_text().splitlines()
+    if scenario == "exhausted":
+        assert "continue_count=3" in state_file.read_text().splitlines()
+        assert base.with_suffix(".report").read_text().splitlines()[0].strip() == "未完了: 続きあり"
     calls.write_text("")
     request = linked_tree.parent / "新しい依頼.md"
     request.write_text((request.parent / "prompt").read_text() + "\n再開後だけの依頼 \"β\"\n")
@@ -233,7 +240,43 @@ def test_continue_stopped(entry, linked_tree, transport):
     assert result.with_suffix(".report").read_text() == "完了\n"
 
 
-@pytest.mark.parametrize("case", ["expired", "recent", "active", "locked", "superseded",
+@pytest.mark.parametrize("case", ["stopped", "unfinished", "zero", "other-issue", "other-worktree",
+                                  "old", "continued", "complete", "archived", "summary-body"])
+def test_same_issue_launch(entry, linked_tree, sandbox, case):
+    launch, invoke, calls = entry
+    _, _, directory, env = sandbox
+    _, _, seed = launch("continued", workdir=linked_tree)
+    state = seed.with_suffix(".state")
+    wait_for(lambda: "run_exit=" in state.read_text())
+    identity = next(line for line in state.read_text().splitlines() if line.startswith("worktree_id="))
+    state.unlink()
+    source = directory / "previous.state"
+    summary = {"zero": "#0", "other-issue": "#115", "summary-body": "#115 関連 #114"}.get(case, "#0114")
+    source.write_text(f"run_id=previous\n{identity}\nsummary={summary}\nsession_id=tid\nrun_exit=0\n"
+                      + ("archived=1\n" if case == "archived" else ""))
+    source.with_suffix(".report").write_text({"unfinished": " \t未完了: 続きあり ",
+                                             "complete": "完了\n停止: 本文中"}.get(case, "停止: 判断待ち"))
+    if case == "old":
+        os.utime(source, (time.time() - 86401,) * 2)
+    if case == "continued":
+        (directory / "child.state").write_text("continued_from=previous\n")
+    env["CODEX_SUMMARY"] = "#0" if case == "zero" else "#114 #115"
+    request = linked_tree.parent / "prompt"
+    before = calls.read_text()
+    before_states = set(directory.glob("*.state"))
+    result = invoke("impl", request.parent / "repo" if case == "other-worktree" else linked_tree, request)
+    if case in ("stopped", "unfinished"):
+        assert result.returncode == 2 and result.stdout == ""
+        assert f"codex-impl --continue previous {request}" in result.stderr
+        assert calls.read_text() == before
+        assert set(directory.glob("*.state")) == before_states
+    else:
+        assert result.returncode == 0, result.stderr
+        assert len(result.stdout.splitlines()) == 1
+        wait_for(lambda: "run_exit=" in (directory / f"{result.stdout.strip()}.state").read_text())
+
+
+@pytest.mark.parametrize("case", ["expired", "expired-unfinished", "recent", "active", "locked", "superseded",
                                   "shared-fresh", "invalid-id", "not-stopped", "unfinished",
                                   "refreshed", "failure"])
 def test_archive_stale_stopped(entry, sandbox, case):
@@ -254,8 +297,8 @@ mv '{done}.next' '{done}'
     session = "invalid id" if case == "invalid-id" else "old-session"
     source.write_text(f"run_id={source.stem}\nsession_id={session}\n"
                       + ("" if case == "unfinished" else "run_exit=0\n"))
-    source.with_suffix(".report").write_text("完了\n停止: 本文中\n" if case == "not-stopped"
-                                             else "停止: 判断待ち\n")
+    source.with_suffix(".report").write_text({"not-stopped": "完了\n停止: 本文中\n",
+                                             "expired-unfinished": "未完了: 続きあり\n"}.get(case, "停止: 判断待ち\n"))
     age = 86400 + (-60 if case == "recent" else 60)
     os.utime(source, (time.time() - age,) * 2)
     if case in ("active", "superseded"):
@@ -279,9 +322,10 @@ mv '{done}.next' '{done}'
             assert wait_for(lambda: done.read_text().strip()) == "0"
             wait_for(lambda: "run_exit=" in launched.with_suffix(".state").read_text())
             history = [line for line in calls.read_text().splitlines() if line != "exec"]
-            expected = ["archive", session] * (attempt if case == "failure" else int(case == "expired"))
+            expired = case.startswith("expired")
+            expected = ["archive", session] * (attempt if case == "failure" else int(expired))
             assert history == expected, sweep_errors.read_text()
-            assert ("archived=1" in source.read_text().splitlines()) == (case == "expired")
+            assert ("archived=1" in source.read_text().splitlines()) == expired
             if case == "refreshed":
                 assert source.stat().st_mtime > time.time() - 60
             if case == "expired":
@@ -376,7 +420,7 @@ def test_resume_failure_retains_new_run(entry, linked_tree):
     assert calls.read_text().splitlines().count("app-server") == 2
 
 
-@pytest.mark.parametrize("scenario,turns", [("exhausted", 4), ("archive-fail", 1)])
+@pytest.mark.parametrize("scenario,turns", [("archive-fail", 1)])
 def test_archive_after_final_turn(entry, scenario, turns):
     launch, invoke, calls = entry
     run, _, base = launch(scenario, "app-server")

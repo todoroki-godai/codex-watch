@@ -16,6 +16,9 @@ WATCH = "bin/codex-watch"
 STATUS = "bin/codex-status"
 HIT_SH = 'touch "$MUTATION_HIT"'
 HIT_PY = 'Path(__import__("os").environ["MUTATION_HIT"]).touch()'
+ISSUE_GUARD = '    if run not in continued:'
+STALE_REPORT = "        return first.startswith('停止:') or first.strip() == '未完了: 続きあり'"
+SOURCE_REPORT = "if not (first.startswith('停止:') or first.strip() == '未完了: 続きあり'):"
 TURN = '  if [[ "$TRANSPORT" == app-server ]]; then\n    [[ $# == 0 ]]'
 WAIT = '    wait_for_codex_child "$!"\n  } < "$LAUNCH_PROMPT"'
 DEFAULT_EXEC = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-exec}"'
@@ -44,15 +47,34 @@ CASES = [
      f"if ({HIT_PY} or False):", "test_archive_stale_stopped[shared-fresh]", 1),
     ("stale-ignore-archive-exit", SH, "'archive', session], check=True, timeout=15",
      f"'archive', ({HIT_PY} or session)], check=False, timeout=15", "test_archive_stale_stopped[failure]", 1),
-    ("stale-report-any-line", SH, "return report.readline().startswith('停止:')",
-     f"return {HIT_PY} or any(line.startswith('停止:') for line in report)",
+    ("stale-report-any-line", SH, STALE_REPORT,
+     f"        return {HIT_PY} or first.startswith('停止:') or any(line.startswith('停止:') for line in report)",
      "test_archive_stale_stopped[not-stopped]", 1),
     ("stale-accept-invalid-id", SH, "session_from(f'session id: {session}') == session",
      f"({HIT_PY} or bool(session))", "test_archive_stale_stopped[invalid-id]", 1),
     ("stale-equivalent", SH, "cutoff = time.time() - 24 * 60 * 60",
      f"cutoff = ({HIT_PY} or time.time()) - 86400", "test_archive_stale_stopped[expired]", 0),
     ("stale-continue-positive", SH, '  exec 9>>"$STATE_DIR/continue-$CONTINUE_SESSION.lock"',
-     f'  {HIT_SH}\n  exec 9>>"$STATE_DIR/continue-$CONTINUE_SESSION.lock"', "test_continue_stopped[app-server]", 0),
+     f'  {HIT_SH}\n  exec 9>>"$STATE_DIR/continue-$CONTINUE_SESSION.lock"', "test_continue_stopped[stopped-app-server]", 0),
+    ("issue-drop-worktree", SH, "state.get('worktree_id') != worktree or ",
+     f"{HIT_PY} or ", "test_same_issue_launch[other-worktree]", 1),
+    ("issue-expired-is-recent", SH, "if ended < cutoff:",
+     f"if ({HIT_PY} or ended) < cutoff - 120:", "test_same_issue_launch[old]", 1),
+    ("issue-use-last-number", SH, "if not match or match[1].lstrip('0') != issue.lstrip('0'):",
+     f"if {HIT_PY} or not match or re.findall(r'#([0-9]+)', state['summary'])[-1] != issue:",
+     "test_same_issue_launch[summary-body]", 1),
+    ("issue-disable-refusal", SH, ISSUE_GUARD,
+     f"    if ({HIT_PY} or False):", "test_same_issue_launch[stopped]", 1),
+    ("issue-forget-child", SH, "continued.add(state.get('continued_from'))",
+     HIT_PY, "test_same_issue_launch[continued]", 1),
+    ("issue-zero-is-real", SH, 'if [[ -n "${ISSUE//0/}" ]]; then',
+     f'if {{ {HIT_SH}; [[ -n "$ISSUE" ]]; }}; then', "test_same_issue_launch[zero]", 1),
+    ("unfinished-not-retained", SH, ' || codex_report_unfinished "$REPORT_FILE"; then resumable=1',
+     f' || {{ {HIT_SH}; false; }}; then resumable=1', "test_continue_stopped[unfinished-app-server]", 1),
+    ("unfinished-not-swept", SH, STALE_REPORT,
+     f"        return {HIT_PY} or first.startswith('停止:')", "test_archive_stale_stopped[expired-unfinished]", 1),
+    ("issue-membership-equivalent", SH, ISSUE_GUARD,
+     f"    if {HIT_PY} or not (run in continued):", "test_same_issue_launch[stopped]", 0),
     ("resume-archive", SH, ' || { [[ -n "$CONTINUED_FROM" ]] && (( status != 0 || stopped )); }',
      f' || {{ {HIT_SH}; false; }}', "test_resume_turn_error_retains_session", 1),
     ("resume-lose-id", SH, '        printf \'session_id=%s\\n\' "$session_id" >> "$STATE_FILE"',
@@ -115,11 +137,11 @@ CASES = [
     ("default-drift", SH, DEFAULT, f'{HIT_SH}\n{OTHER}', "test_default_transport", 1),
     ("continue-new-thread", SH, '  { launch_turn "$initial_report" "$CONTINUE_SESSION"',
      f'  {{ [[ -z "$CONTINUE_SESSION" ]] || {HIT_SH}; launch_turn "$initial_report" \'\'',
-     "test_continue_stopped[app-server]", 1),
+     "test_continue_stopped[stopped-app-server]", 1),
     ("continue-drop-request", SH, "      cat && printf",
      f'      {{ [[ -z "$CONTINUE_SESSION" ]] && cat || {{ {HIT_SH}; cat >/dev/null; }}; }} && printf',
-     "test_continue_stopped[exec]", 1),
-    ("continue-stop-in-body", SH, "if not first.startswith('停止:'):",
+     "test_continue_stopped[stopped-exec]", 1),
+    ("continue-stop-in-body", SH, SOURCE_REPORT,
      f'{HIT_PY}\nif "停止:" not in Path(f"{{base}}.report").read_text():',
      "test_continue_refuses_without_run[report]", 1),
     ("continue-swap-worktree", SH, '"$WORKTREE_ID" != "$SOURCE_WORKTREE_ID"',
