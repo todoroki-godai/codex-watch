@@ -15,7 +15,7 @@ COMMON = "bin/_codex_common.sh"
 WATCH = "bin/codex-watch"
 STATUS = "bin/codex-status"
 HIT_SH = 'touch "$MUTATION_HIT"'
-HIT_PY = 'Path(os.environ["MUTATION_HIT"]).touch()'
+HIT_PY = 'Path(__import__("os").environ["MUTATION_HIT"]).touch()'
 TURN = '  if [[ "$TRANSPORT" == app-server ]]; then\n    [[ $# == 0 ]]'
 WAIT = '    wait_for_codex_child "$!"\n  } < "$LAUNCH_PROMPT"'
 DEFAULT_EXEC = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-exec}"'
