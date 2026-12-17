@@ -12,7 +12,7 @@ import time
 import pytest
 
 from test_codex_impl_aws import executable
-from test_codex_dispatch_model import DECISION_LINE, DESIGN_LINE, GREP_LINE, LOCAL_TEST_LINE, OTHER_LLM_LINE
+from test_codex_dispatch_model import COMMIT_LINE, DECISION_LINE, DESIGN_LINE, GREP_LINE, LOCAL_TEST_LINE, OTHER_LLM_LINE
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
@@ -227,6 +227,8 @@ def launched_prompt(tmp_path, port):
     assert note.decode() == LOCAL_TEST_LINE
     note, _, body = body.partition(b'\n')
     assert note.decode() == GREP_LINE
+    note, _, body = body.partition(b'\n')
+    assert note.decode() == COMMIT_LINE
     note, _, body = body.partition(b'\n')
     assert '試験・ログの長い出力' in note.decode()
     return body
