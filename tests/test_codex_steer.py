@@ -241,7 +241,7 @@ def test_continue_stopped(entry, linked_tree, transport, scenario, sandbox):
 
 
 @pytest.mark.parametrize("case", ["stopped", "unfinished", "zero", "other-issue", "other-worktree",
-                                  "old", "continued", "complete", "archived", "summary-body"])
+                                  "old", "continued", "complete", "archived", "summary-body", "running", "invalid-id"])
 def test_same_issue_launch(entry, linked_tree, sandbox, case):
     launch, invoke, calls = entry
     _, _, directory, env = sandbox
@@ -252,7 +252,9 @@ def test_same_issue_launch(entry, linked_tree, sandbox, case):
     state.unlink()
     source = directory / "previous.state"
     summary = {"zero": "#0", "other-issue": "#115", "summary-body": "#115 関連 #114"}.get(case, "#0114")
-    source.write_text(f"run_id=previous\n{identity}\nsummary={summary}\nsession_id=tid\nrun_exit=0\n"
+    session = "invalid id" if case == "invalid-id" else "tid"
+    source.write_text(f"run_id=previous\n{identity}\nsummary={summary}\nsession_id={session}\n"
+                      + ("" if case == "running" else "run_exit=0\n")
                       + ("archived=1\n" if case == "archived" else ""))
     source.with_suffix(".report").write_text({"unfinished": " \t未完了: 続きあり ",
                                              "complete": "完了\n停止: 本文中"}.get(case, "停止: 判断待ち"))
