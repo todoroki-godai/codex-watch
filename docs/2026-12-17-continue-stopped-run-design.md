@@ -11,6 +11,7 @@
 ## 最小案（今ある仕組みを呼ぶだけ）
 1. 「停止:」で終わった run は archive しない。会話の id を state に `session_id=` で残す（完了・未完了で終わった run は今どおり archive）。
 2. `--continue <run>` は、元 run の state から作業場所と session_id を読み、新しい run を起こして、既存の `launch_turn "<report>" "<session_id>" ...`（app-server は thread/resume、exec は `exec resume`）で1 turn 目を送る。以降の「未完了」自動継続・最後の archive は今の流れをそのまま使う。
+   - 1 turn 目の本文は、通常起動と同じ組み立て（起動時の注記＋新しい依頼文＋ハッシュ照合の型＋見込みの注記）を、app-server・exec の両方で元の会話へ届ける。今の `launch_turn` の再開分岐は位置引数 `$1` の短い指示だけを送る作りなので、ID を差し替えるだけでは依頼文が届かない。自動継続の短い指示とは別の渡し方にする（渡し方は作業役が選ぶ）。試験で、元の会話 ID への再開（新しい会話を作らない）と、その turn に新しい依頼文が入ることを確かめる。
 3. 依頼文の行頭の確かめ（出所・前回の止まり・見込み量・設計レビュー・共通部品・モデル指定）は今の決めどおり新しい依頼文に当てる。作業場所の検査（linked worktree・ディスク）も同じ。
 4. state に `continued_from=<元 run>` を残す。
 
