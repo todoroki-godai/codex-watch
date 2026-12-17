@@ -278,6 +278,36 @@ def test_same_issue_launch(entry, linked_tree, sandbox, case):
         wait_for(lambda: "run_exit=" in (directory / f"{result.stdout.strip()}.state").read_text())
 
 
+@pytest.mark.parametrize("case", ["newest", "chain"])
+def test_same_issue_refusal_names_latest(entry, linked_tree, sandbox, case):
+    launch, invoke, calls = entry
+    _, _, directory, env = sandbox
+    _, _, seed = launch("continued", workdir=linked_tree)
+    state = seed.with_suffix(".state")
+    wait_for(lambda: "run_exit=" in state.read_text())
+    identity = next(line for line in state.read_text().splitlines() if line.startswith("worktree_id="))
+    state.unlink()
+    # run id の辞書順は新旧と逆にして、名前順ではなく終了時刻で選ぶことを固める。
+    # chain は親の mtime のほうが新しい（掃除等で更新された）状態でも子を案内することを固める。
+    runs = {"newest": [("zzz-old", 7200, "", "停止: 判断待ち"), ("aaa-new", 3600, "", "未完了: 続きあり")],
+            "chain": [("aaa-child", 7200, "", "停止: 判断待ち"), ("zzz-parent", 3600, "", "停止: 判断待ち")]}[case]
+    for run, age, _, report in runs:
+        source = directory / f"{run}.state"
+        extra = "continued_from=zzz-parent\n" if run == "aaa-child" else ""
+        source.write_text(f"run_id={run}\n{identity}\nsummary=#114 継続\nsession_id=tid\nrun_exit=0\n{extra}")
+        source.with_suffix(".report").write_text(report + "\n")
+        os.utime(source, (time.time() - age,) * 2)
+    env["CODEX_SUMMARY"] = "#114 継続"
+    request = linked_tree.parent / "prompt"
+    before = calls.read_text()
+    result = invoke("impl", linked_tree, request)
+    expected = {"newest": "aaa-new", "chain": "aaa-child"}[case]
+    assert result.returncode == 2 and result.stdout == ""
+    assert f"codex-impl --continue {expected} {request}" in result.stderr
+    assert result.stderr.count("codex-impl --continue") == 1
+    assert calls.read_text() == before
+
+
 @pytest.mark.parametrize("case", ["expired", "expired-unfinished", "recent", "active", "locked", "superseded",
                                   "shared-fresh", "invalid-id", "not-stopped", "unfinished",
                                   "refreshed", "failure"])
