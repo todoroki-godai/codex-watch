@@ -73,10 +73,10 @@ else:
                CODEX_REVIEW_KIND_LABEL="設計", REVIEW_TARGET="issue:example-org/example-repo#1",
                REVIEW_GOAL_CUT=VALID_GOAL_CUT)
 
-    def run(launcher, *, prompt_bytes=None, **settings):
+    def run(launcher, *, prompt_bytes=None, target=None, **settings):
         if prompt_bytes is not None:
             prompt.write_bytes(prompt_bytes)
-        return subprocess.run([str(BIN_DIR / f"codex-{launcher}"), str(work), str(prompt)],
+        return subprocess.run([str(BIN_DIR / f"codex-{launcher}"), *(target or (str(work),)), str(prompt)],
                               env=dict(env, **settings), capture_output=True, text=True, timeout=12)
 
     return run

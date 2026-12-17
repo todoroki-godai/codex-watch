@@ -43,9 +43,11 @@ def astra_reason(model, raw, workdir):
     return reason
 
 
-def sol_reason(model, raw, workdir):
+def sol_reason(model, raw, workdir, inherited_from=""):
     if not SOL_MODEL.fullmatch(model.strip().casefold()):
         return ""
+    if inherited_from:
+        return f"継続:{inherited_from}"
     reason = _typed_reason(raw, workdir, "terra", ("設計",))
     if reason is None:
         raise ValueError("Sol には CODEX_SOL_REASON に『本人:原文』『terra停止:根拠』『設計:根拠』のいずれかを1行で指定してください。実装は既定 terra、sol は本人の指示・同じ作業場所で24時間以内の直前の実装が terra で止まったとき・設計の仕事（設計:根拠）だけです")
@@ -65,7 +67,7 @@ def model_reason(model, raw):
 
 
 def main():
-    workdir, model, model_option, *_ = sys.argv[1:]
+    workdir, model, model_option, *rest = sys.argv[1:]
     if not model.strip():
         print(f"拒否: モデルの指定がありません。{model_option} を付けて起動し直してください。", file=sys.stderr)
         if model_option == "CODEX_REVIEW_MODEL":
@@ -84,7 +86,7 @@ def main():
         return 2
     if model_option == "CODEX_IMPL_MODEL":
         try:
-            solr = sol_reason(model, os.environ.get("CODEX_SOL_REASON", ""), workdir)
+            solr = sol_reason(model, os.environ.get("CODEX_SOL_REASON", ""), workdir, rest[0] if rest else "")
         except ValueError as error:
             print(f"拒否: {error}", file=sys.stderr)
             return 2

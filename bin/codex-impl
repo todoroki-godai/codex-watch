@@ -70,13 +70,14 @@ if not (first.startswith('停止:') or first.strip() == '未完了: 続きあり
 session = state.get('session_id', '')
 if session_from(f'session id: {session}') != session:
     refuse('元の run に有効な会話 ID がありません（この版より前の run には記録されていません）')
-print(state.get('workdir', ''), session, state.get('worktree_id', ''), sep='\n')
+print(state.get('workdir', ''), session, state.get('worktree_id', ''), state.get('sol_reason', ''), sep='\n')
 PYSOURCE
 )"
   {
     IFS= read -r WORKDIR
     IFS= read -r CONTINUE_SESSION
     IFS= read -r SOURCE_WORKTREE_ID
+    IFS= read -r SOURCE_SOL_REASON || true
   } <<< "$SOURCE_RUN"
   shift
   # Keep the lock open in run_codex, including while the first turn is starting.
@@ -231,7 +232,7 @@ fi
 
 # モデルの明示を検査する。
 MODEL_PREFLIGHT="$(CODEX_ASTRA_REASON="$ASTRA_REASON_INPUT" CODEX_MODEL_REASON="$MODEL_REASON_INPUT" CODEX_SOL_REASON="$SOL_REASON_INPUT" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/codex_dispatch_model.py" \
-  "$WORKDIR" "${CODEX_IMPL_MODEL-}" CODEX_IMPL_MODEL)" || exit 2
+  "$WORKDIR" "${CODEX_IMPL_MODEL-}" CODEX_IMPL_MODEL ${SOURCE_SOL_REASON:+"$CONTINUED_FROM"})" || exit 2
 ASTRA_REASON="${MODEL_PREFLIGHT%%$'\n'*}"
 MODEL_PREFLIGHT="${MODEL_PREFLIGHT#*$'\n'}"
 REQUESTED_MODEL="${MODEL_PREFLIGHT%%$'\n'*}"
