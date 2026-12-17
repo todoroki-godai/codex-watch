@@ -74,6 +74,9 @@ def fake():
                 continue
             if method == "turn/start":
                 assert params["serviceTier"] == "default"
+                if scenario == "resume-turn-error":
+                    emit(id=rid, error={"code": -32000, "message": "turn failed"})
+                    continue
                 if scenario == "lost":
                     return
                 if scenario == "overrun":
@@ -263,6 +266,18 @@ def test_continue_refuses_without_run(entry, linked_tree, case, reason):
     refused = invoke("impl", "--continue", source, linked_tree.parent / "prompt")
     assert refused.returncode != 0 and refused.stdout == "" and reason in refused.stderr
     assert (set(state.parent.glob("*.state")), calls.read_bytes()) == before
+
+
+def test_resume_turn_error_retains_session(entry, linked_tree):
+    launch, invoke, calls = entry
+    source, _, base = launch("stopped", workdir=linked_tree)
+    watch_done(invoke, source, base)
+    calls.write_text("")
+    run, _, result = launch("resume-turn-error", previous=source)
+    watch_done(invoke, run, result)
+    history = calls.read_text().splitlines()
+    assert "thread/resume" in history and "turn/start" in history and "archive" not in history
+    assert "session_id=tid" in result.with_suffix(".state").read_text().splitlines()
 
 
 def test_resume_failure_retains_new_run(entry, linked_tree):

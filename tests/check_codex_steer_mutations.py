@@ -23,6 +23,13 @@ DEFAULT_APP = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-app-server}"'
 DEFAULT, OTHER = ((DEFAULT_EXEC, DEFAULT_APP) if DEFAULT_EXEC in (ROOT / SH).read_text()
                   else (DEFAULT_APP, DEFAULT_EXEC))
 CASES = [
+    ("resume-archive", SH, ' || { [[ -n "$CONTINUED_FROM" ]] && (( status != 0 || stopped )); }',
+     f' || {{ {HIT_SH}; false; }}', "test_resume_turn_error_retains_session", 1),
+    ("resume-lose-id", SH, '        printf \'session_id=%s\\n\' "$session_id" >> "$STATE_FILE"',
+     f'        {HIT_SH}', "test_resume_turn_error_retains_session", 1),
+    ("archive-positive", SH, '      elif ! "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; then',
+     f'      elif ! {{ {HIT_SH}; "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; }}; then',
+     "test_archive_after_final_turn[archive-fail-1]", 0),
     ("positive", SH, "  exec|app-server) ;;", f"  app-server|exec) {HIT_SH} ;;", "test_exec_explicit", 0),
     ("ignore-exec", SH, TURN, TURN.replace('[[ "$TRANSPORT" == app-server ]]', 'true')
      .replace('    [[', f'    {HIT_SH}\n    [['), "test_exec_explicit", 1),

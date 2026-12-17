@@ -548,7 +548,7 @@ run_codex() {
     session_id="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
       'from pathlib import Path; import sys; from codex_rollout import log_header; print(log_header(Path(sys.argv[1]))[2] or "")' "$LOG_FILE")" || session_id=''
     if [[ -n "$session_id" ]]; then
-      if [[ "$first_line" == 停止:* ]]; then
+      if [[ "$first_line" == 停止:* ]] || { [[ -n "$CONTINUED_FROM" ]] && (( status != 0 || stopped )); }; then
         printf 'session_id=%s\n' "$session_id" >> "$STATE_FILE"
       elif ! "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; then
         printf 'スレッドの archive に失敗: %s\n' "$session_id"
