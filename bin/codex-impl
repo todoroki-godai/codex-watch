@@ -605,11 +605,7 @@ def protected(path, session):
             if child.get('archived') == '1' or (other.stat().st_mtime >= cutoff and stopped(other)):
                 return True
         if child.get('continued_from') == path.stem:
-            # A successful continuation owns its normal cleanup. A stopped
-            # continuation gets its own 24-hour window.
-            if (child.get('run_exit', '0') == '0'
-                    or (child.get('session_id') == session and stopped(other))):
-                return True
+            return True
     return False
 
 for path in directory.glob('*.state'):

@@ -289,14 +289,29 @@ mv '{done}.next' '{done}'
                 os.utime(source, (time.time() - age,) * 2)
 
 
-def test_exec_continue_failure(entry, linked_tree):
-    launch, invoke, _ = entry
+def test_exec_continue_failure(entry, linked_tree, sandbox):
+    launch, invoke, calls = entry
     source, _, base = launch("stopped", "exec", workdir=linked_tree)
     watch_done(invoke, source, base)
     run, _, result = launch("resume-fail", "exec", previous=source)
     output = watch_done(invoke, run, result)
     assert "異常終了" in output and "報告あり" not in output
     assert "起動に失敗" in result.with_suffix(".report").read_text()
+    tmp, fake_bin, _, _ = sandbox
+    done = tmp / "failure-sweep-done"
+    python = fake_bin / "python3"
+    python.write_text(f"""#!/bin/sh
+if [ "${{2:-}}" != archive-stale ]; then exec '{sys.executable}' "$@"; fi
+'{sys.executable}' "$@"
+printf '%s\n' "$?" > '{done}'
+""")
+    python.chmod(0o755)
+    state = base.with_suffix(".state")
+    os.utime(state, (time.time() - 86500,) * 2)
+    calls.write_text("")
+    launch("boot", "exec")
+    assert wait_for(lambda: done.read_text().strip()) == "0"
+    assert "archive" not in calls.read_text().splitlines()
 
 
 @pytest.mark.parametrize("case,reason", [

@@ -24,6 +24,12 @@ DEFAULT, OTHER = ((DEFAULT_EXEC, DEFAULT_APP) if DEFAULT_EXEC in (ROOT / SH).rea
                   else (DEFAULT_APP, DEFAULT_EXEC))
 CASES = [
     # Stale sweep invariants through the launcher and the fake archive command.
+    ("stale-failed-exit", SH, "if child.get('continued_from') == path.stem:",
+     f"if ({HIT_PY} or child.get('continued_from') == path.stem) and child.get('run_exit', '0') == '0':", "test_exec_continue_failure", 1),
+    ("stale-failed-session", SH, "if child.get('continued_from') == path.stem:",
+     f"if ({HIT_PY} or child.get('continued_from') == path.stem) and child.get('session_id') == session:", "test_exec_continue_failure", 1),
+    ("stale-expired-positive", SH, "if eligible(path) != session or protected(path, session):",
+     f"if ({HIT_PY} or False) or eligible(path) != session or protected(path, session):", "test_archive_stale_stopped[expired]", 0),
     ("stale-drop-marker", SH, "                state.write('archived=1\\n')",
      f"                {HIT_PY}", "test_archive_stale_stopped[expired]", 1),
     ("stale-shift-cutoff", SH, "path.stat().st_mtime < cutoff",
