@@ -130,7 +130,7 @@ def entry(sandbox):  # noqa: F811
                       "設計レビュー: 対象外（試験）\n共通部品: 新規\n見込み: 1分\n")
     calls = tmp / "calls"
     env.update(CODEX_SUMMARY="#0", CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_NO_BROWSER="1",
-               CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1", CODEX_IMPL_MODEL="gpt-6.2-sol", CODEX_MODEL_REASON="試験の判断",
+               CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1", CODEX_IMPL_MODEL="gpt-6.2-sol", CODEX_SOL_REASON="設計:試験", CODEX_MODEL_REASON="試験の判断",
                CODEX_HOME=str(tmp / "codex-home"), CALLS=str(calls),
                MUTATION_HIT=os.environ.get("MUTATION_HIT", str(tmp / "unused-hit")))
 

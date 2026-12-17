@@ -27,10 +27,11 @@ set +x  # Credentials must never enter shell trace, including bash -x invocation
 set -euo pipefail
 
 # Only the preflight receives the reason. Keep it out of dispatch and other helpers' environments.
-unset ASTRA_REASON_INPUT ASTRA_REASON MODEL_REASON_INPUT MODEL_REASON MODEL_PREFLIGHT
+unset ASTRA_REASON_INPUT ASTRA_REASON MODEL_REASON_INPUT MODEL_REASON SOL_REASON_INPUT SOL_REASON MODEL_PREFLIGHT
 ASTRA_REASON_INPUT="${CODEX_ASTRA_REASON:-}"
 MODEL_REASON_INPUT="${CODEX_MODEL_REASON:-}"
-unset CODEX_ASTRA_REASON CODEX_MODEL_REASON
+SOL_REASON_INPUT="${CODEX_SOL_REASON:-}"
+unset CODEX_ASTRA_REASON CODEX_MODEL_REASON CODEX_SOL_REASON
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
@@ -229,14 +230,18 @@ if [[ "${CODEX_IMPL_ALLOW_MISSING_NODE_MODULES:-0}" != "1" ]]; then
 fi
 
 # モデルの明示を検査する。
-MODEL_PREFLIGHT="$(CODEX_ASTRA_REASON="$ASTRA_REASON_INPUT" CODEX_MODEL_REASON="$MODEL_REASON_INPUT" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/codex_dispatch_model.py" \
+MODEL_PREFLIGHT="$(CODEX_ASTRA_REASON="$ASTRA_REASON_INPUT" CODEX_MODEL_REASON="$MODEL_REASON_INPUT" CODEX_SOL_REASON="$SOL_REASON_INPUT" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/codex_dispatch_model.py" \
   "$WORKDIR" "${CODEX_IMPL_MODEL-}" CODEX_IMPL_MODEL)" || exit 2
 ASTRA_REASON="${MODEL_PREFLIGHT%%$'\n'*}"
 MODEL_PREFLIGHT="${MODEL_PREFLIGHT#*$'\n'}"
 REQUESTED_MODEL="${MODEL_PREFLIGHT%%$'\n'*}"
-MODEL_REASON=""
-if [[ "$MODEL_PREFLIGHT" == *$'\n'* ]]; then MODEL_REASON="${MODEL_PREFLIGHT#*$'\n'}"; fi
-unset ASTRA_REASON_INPUT MODEL_REASON_INPUT MODEL_PREFLIGHT
+MODEL_REASON="" SOL_REASON=""
+if [[ "$MODEL_PREFLIGHT" == *$'\n'* ]]; then
+  MODEL_PREFLIGHT="${MODEL_PREFLIGHT#*$'\n'}"
+  MODEL_REASON="${MODEL_PREFLIGHT%%$'\n'*}"
+  if [[ "$MODEL_PREFLIGHT" == *$'\n'* ]]; then SOL_REASON="${MODEL_PREFLIGHT#*$'\n'}"; fi
+fi
+unset ASTRA_REASON_INPUT MODEL_REASON_INPUT SOL_REASON_INPUT MODEL_PREFLIGHT
 
 # AWS の接続先（AWS_PROFILE / --profile）は依頼文に書かれていてもよい。
 # 既定では PJ の宣言で dev または docs 読み取り専用の1組だけを渡す。
@@ -460,7 +465,7 @@ else
     ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"} -o "$REPORT_FILE" -
 fi
 
-printf 'モデル: %s（判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
+printf 'モデル: %s（実装は既定 terra、設計は sol、判断の要らない機械作業は luna、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に CODEX_IMPL_MODEL で指定）\n' "$REQUESTED_MODEL" >&2
 # 初回と続きで同じモデル・権限・環境を使う。-C は exec 側の引数。
 CODEX_EXEC_ARGS=(-C "$WORKDIR" "${SANDBOX_ARGS[@]}" "${CODEX_CLI_ARGS[@]}" ${CODEX_GITHUB_ARGS[@]+"${CODEX_GITHUB_ARGS[@]}"})
 HASH_TEMPLATE="$SCRIPT_DIR/../templates/hash-check.md"
@@ -704,6 +709,7 @@ PYARCHIVE
   echo "requested_model=$REQUESTED_MODEL"
   if [[ -n "$ASTRA_REASON" ]]; then printf 'astra_reason=%s\n' "$ASTRA_REASON"; fi
   if [[ -n "$MODEL_REASON" ]]; then printf 'model_reason=%s\n' "$MODEL_REASON"; fi
+  if [[ -n "$SOL_REASON" ]]; then printf 'sol_reason=%s\n' "$SOL_REASON"; fi
   echo "requested_effort=$REQUESTED_EFFORT"
   echo "estimate_min=$ESTIMATE_MIN"
 } > "$STATE_FILE"

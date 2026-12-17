@@ -67,7 +67,7 @@ else:
                CODEX_HOME=str(original), CODEX_SUMMARY="#1", CODEX_WATCH_DIR=str(tmp_path / "state"),
                OPENAI_API_KEY="synthetic token", GH_TOKEN="synthetic token",
                CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1",
-               CODEX_IMPL_TRANSPORT="exec", CODEX_MODEL_REASON="設計判断",
+               CODEX_IMPL_TRANSPORT="exec", CODEX_SOL_REASON="設計:試験", CODEX_MODEL_REASON="設計判断",
                CODEX_SKILLS_FILTER="off", FAKE_GH_BODY=str(body),
                CODEX_REVIEW_ADAPTER=str(tmp_path / "no-adapter"),
                CODEX_REVIEW_KIND_LABEL="設計", REVIEW_TARGET="issue:example-org/example-repo#1",
@@ -98,7 +98,7 @@ def check_dispatch(result, path, launcher, model, reason=None):
     model_lines = [line for line in result.stderr.splitlines() if line.startswith("モデル: ")]
     option = f"CODEX_{launcher.upper()}_MODEL"
     guidance = ("普段の設計・相談は sol、調べものは terra、" if launcher == "review" else
-                "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、")
+                "実装は既定 terra、設計は sol、判断の要らない機械作業は luna、")
     guidance += f"astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に {option} で指定"
     assert model_lines == [f"モデル: {model}（{guidance}）"]
     return state
@@ -155,7 +155,7 @@ def test_missing_model_rejected_without_codex(dispatch, tmp_path, launcher, mode
     assert "拒否: モデルの指定がありません" in result.stderr
     assert option in result.stderr
     guidance = ("普段の設計・相談は sol、調べものは terra、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。" if launcher == "review" else
-                "判断の要らない機械作業は luna、調べものは terra、普段の設計・相談は sol、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。")
+                "実装は既定 terra、設計は sol、判断の要らない機械作業は luna、astra は本人の指示または同じ作業場所で24時間以内の直前の実装が sol で止まって終わったとき（レビューの止まりは数えない）に使用してください。")
     assert guidance in result.stderr
     assert not (tmp_path / "probe").exists()
 
