@@ -1,4 +1,5 @@
 """Offline steering contracts through the production launcher and watcher."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -230,6 +231,62 @@ def test_continue_stopped(entry, linked_tree, transport):
     assert request.read_text() in body and "ハッシュ" in body and "報告の1行目" in body
     assert "見込み量の超過で止まるとき" in body
     assert result.with_suffix(".report").read_text() == "完了\n"
+
+
+@pytest.mark.parametrize("case", ["expired", "recent", "active", "locked", "superseded",
+                                  "shared-fresh", "invalid-id", "not-stopped", "unfinished",
+                                  "refreshed", "failure"])
+def test_archive_stale_stopped(entry, sandbox, case):
+    launch, _, calls = entry
+    tmp, fake_bin, directory, _ = sandbox
+    done = tmp / "sweep-done"
+    sweep_errors = tmp / "sweep-errors"
+    python = fake_bin / "python3"
+    python.write_text(f"""#!/bin/sh
+if [ "${{2:-}}" != archive-stale ]; then exec '{sys.executable}' "$@"; fi
+export PYTHONPATH="$PYTHONPATH:{tmp}:{Path(pytest.__file__).resolve().parents[1]}"
+'{sys.executable}' "$@" 2> '{sweep_errors}'
+printf '%s\\n' "$?" > '{done}.next'
+mv '{done}.next' '{done}'
+""")
+    python.chmod(0o755)
+    source = directory / "stopped-run.state"
+    session = "invalid id" if case == "invalid-id" else "old-session"
+    source.write_text(f"run_id={source.stem}\nsession_id={session}\n"
+                      + ("" if case == "unfinished" else "run_exit=0\n"))
+    source.with_suffix(".report").write_text("完了\n停止: 本文中\n" if case == "not-stopped"
+                                             else "停止: 判断待ち\n")
+    age = 86400 + (-60 if case == "recent" else 60)
+    os.utime(source, (time.time() - age,) * 2)
+    if case in ("active", "superseded"):
+        (directory / "continued.state").write_text(f"continued_from={source.stem}\n"
+                                                   + ("run_exit=0\n" if case == "superseded" else ""))
+    if case == "shared-fresh":
+        sibling = directory / "sibling.state"
+        sibling.write_text(source.read_text().replace(source.stem, sibling.stem))
+        sibling.with_suffix(".report").write_text("停止: 新しい判断待ち\n")
+    if case == "refreshed":
+        (tmp / "sitecustomize.py").write_text(
+            "import fcntl, os\nflock = fcntl.flock\n"
+            f"def refresh(fd, mode):\n    flock(fd, mode)\n    os.utime({str(source)!r}, None)\n"
+            "fcntl.flock = refresh\n")
+    with (directory / "continue-old-session.lock").open("a") as lock:
+        if case == "locked":
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for attempt in (1, 2):
+            done.unlink(missing_ok=True)
+            _, _, launched = launch("archive-fail" if case == "failure" else "boot", "exec")
+            assert wait_for(lambda: done.read_text().strip()) == "0"
+            wait_for(lambda: "run_exit=" in launched.with_suffix(".state").read_text())
+            history = [line for line in calls.read_text().splitlines() if line != "exec"]
+            expected = ["archive", session] * (attempt if case == "failure" else int(case == "expired"))
+            assert history == expected, sweep_errors.read_text()
+            assert ("archived=1" in source.read_text().splitlines()) == (case == "expired")
+            if case == "refreshed":
+                assert source.stat().st_mtime > time.time() - 60
+            if case == "expired":
+                # Keep the marked run eligible by age to exercise the marker independently.
+                os.utime(source, (time.time() - age,) * 2)
 
 
 def test_exec_continue_failure(entry, linked_tree):

@@ -568,6 +568,67 @@ run_codex() {
   exit "$status"  # Run the EXIT trap in the background wrapper.
 }
 
+archive_stale_stopped() {
+  PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 - archive-stale "$STATE_DIR" "$CODEX_LAUNCH_EXECUTABLE" <<'PYARCHIVE'
+import fcntl
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from codex_rollout import session_from
+from round_gate import read_state_file
+
+directory = Path(sys.argv[2])
+cutoff = time.time() - 24 * 60 * 60
+
+def stopped(path):
+    with path.with_suffix('.report').open(encoding='utf-8') as report:
+        return report.readline().startswith('停止:')
+
+def eligible(path):
+    state = read_state_file(path, strict=True)
+    session = state.get('session_id', '')
+    # The state is last written at exit, even if the report arrived earlier.
+    if (state.get('run_id') == path.stem and 'run_exit' in state
+            and state.get('archived') != '1' and session_from(f'session id: {session}') == session
+            and path.stat().st_mtime < cutoff and stopped(path)):
+        return session
+
+def protected(path, session):
+    for other in directory.glob('*.state'):
+        if other == path:
+            continue
+        child = read_state_file(other)
+        # An older run can be resumed even after another run on this session stopped.
+        if child.get('session_id') == session:
+            if child.get('archived') == '1' or (other.stat().st_mtime >= cutoff and stopped(other)):
+                return True
+        if child.get('continued_from') == path.stem:
+            # A successful continuation owns its normal cleanup. A stopped
+            # continuation gets its own 24-hour window.
+            if (child.get('run_exit', '0') == '0'
+                    or (child.get('session_id') == session and stopped(other))):
+                return True
+    return False
+
+for path in directory.glob('*.state'):
+    try:
+        session = eligible(path)
+        if session is None:
+            continue
+        with (directory / f'continue-{session}.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if eligible(path) != session or protected(path, session):
+                continue
+            subprocess.run([sys.argv[3], 'archive', session], check=True, timeout=15)
+            with path.open('a', encoding='utf-8') as state:
+                state.write('archived=1\n')
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        continue
+PYARCHIVE
+}
+
 # 実効値（実際に起動された model / effort）はここでは解決しない・待たない。
 # state には要求値（requested_*）だけを即時に書き、run id を待たせず返す。
 # 実効値はログが出揃ってから「読み手側」（codex-status / codex-watch）が
@@ -607,3 +668,4 @@ printf 'pid=%s\nstarted_at=%s\nstarted_at_human=%s\n' \
   "$CODEX_PID" "$(date +%s)" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$STATE_FILE"
 echo "$RUN_ID"
 codex_steer_hint "$TRANSPORT" "$RUN_ID" >&2
+archive_stale_stopped </dev/null >/dev/null 2>&1 9>&- &
