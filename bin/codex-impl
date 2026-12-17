@@ -19,6 +19,7 @@
 # 使い方:
 #   codex-impl <worktree絶対パス> <プロンプトファイル> [ラベル]
 #   codex-impl --continue <止まった run id> <プロンプトファイル> [ラベル]
+#   この版より前に停止した run は会話 ID が記録されていないため続けられません。
 # 出力:
 #   run id を1行で返す。以降 codex-status <run id> / codex-watch <run id> で観測する。
 set +x  # Credentials must never enter shell trace, including bash -x invocations.
@@ -66,7 +67,7 @@ if not first.startswith('停止:'):
     refuse('元の run の報告1行目が「停止:」ではありません')
 session = state.get('session_id', '')
 if session_from(f'session id: {session}') != session:
-    refuse('元の run に有効な会話 ID がありません')
+    refuse('元の run に有効な会話 ID がありません（この版より前の run には記録されていません）')
 print(state.get('workdir', ''), session, state.get('worktree_id', ''), sep='\n')
 PYSOURCE
 )"

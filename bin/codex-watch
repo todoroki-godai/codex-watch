@@ -148,7 +148,7 @@ while :; do
       else
         echo "EXIT: $RUN_ID プロセス終了・セキュリティフィルタで遮断済み（report空は想定内）。部分結果の抽出: $(extract_partial_cmd "$LOG")${MODEL_SUFFIX}"
       fi
-    elif [[ "$TRANSPORT" == app-server ]] && ! grep -qx 'run_exit=0' "$STATE_FILE"; then
+    elif { [[ "$TRANSPORT" == app-server ]] || grep -q "^continued_from=" "$STATE_FILE"; } && ! grep -qx 'run_exit=0' "$STATE_FILE"; then
       echo "EXIT: $RUN_ID 異常終了（codex-status $RUN_ID で確定済みの報告とログを確認）${MODEL_SUFFIX}"
     elif (( unfinished )); then
       echo "EXIT: $RUN_ID 未完了（続きあり）${MODEL_SUFFIX}${VERDICT_NOTICE}${LEDGER_NOTICE}"

@@ -29,6 +29,8 @@ def fake():
         if mode == "exec":
             report = Path(sys.argv[sys.argv.index("-o") + 1])
             print("OpenAI Codex v0.177.4\n--------\nmodel: fake\nsession id: tid\n--------")
+            if scenario == "resume-fail":
+                sys.exit(1)
             if scenario in ("stopped", "continued"):
                 prompt = sys.stdin.read()
                 if scenario == "continued":
@@ -178,6 +180,7 @@ def test_exec_explicit(entry):
     assert "途中送信不可" in hint and watch_done(invoke, run, base).count(hint) == 1
     assert calls.read_text().splitlines() == ["exec", "exec"]
     assert base.with_suffix(".report").read_text() == "完了\n"
+    assert "報告あり" in watch_done(invoke, run, base)
 
 
 def test_default_transport(entry):
@@ -227,6 +230,16 @@ def test_continue_stopped(entry, linked_tree, transport):
     assert request.read_text() in body and "ハッシュ" in body and "報告の1行目" in body
     assert "見込み量の超過で止まるとき" in body
     assert result.with_suffix(".report").read_text() == "完了\n"
+
+
+def test_exec_continue_failure(entry, linked_tree):
+    launch, invoke, _ = entry
+    source, _, base = launch("stopped", "exec", workdir=linked_tree)
+    watch_done(invoke, source, base)
+    run, _, result = launch("resume-fail", "exec", previous=source)
+    output = watch_done(invoke, run, result)
+    assert "異常終了" in output and "報告あり" not in output
+    assert "起動に失敗" in result.with_suffix(".report").read_text()
 
 
 @pytest.mark.parametrize("case,reason", [

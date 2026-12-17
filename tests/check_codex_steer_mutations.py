@@ -100,6 +100,12 @@ CASES = [
      "test_continue_refuses_without_run[alias-active]", 1),
     ("continue-ignore-run-exit", SH, "if 'run_exit' not in state:",
      f'{HIT_PY}\nif False:', "test_continue_refuses_without_run[active]", 1),
+    ("exec-continue-revert", WATCH, '|| grep -q "^continued_from=" "$STATE_FILE"',
+     f'|| {{ {HIT_SH}; false; }}', "test_exec_continue_failure", 1),
+    ("exec-continue-success", WATCH, '|| grep -q "^continued_from=" "$STATE_FILE"',
+     f'|| {{ {HIT_SH}; grep -q "^continued_from=" "$STATE_FILE"; }}', "test_exec_explicit", 0),
+    ("exec-ignore-exit", WATCH, "! grep -qx 'run_exit=0'",
+     f"{{ {HIT_SH}; false; }} && ! grep -qx 'run_exit=0'", "test_exec_continue_failure", 1),
     ("continue-positive", SH, TURN, f'  {HIT_SH}\n{TURN}', "test_exec_explicit", 0),
 ]
 
