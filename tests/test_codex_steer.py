@@ -29,6 +29,12 @@ def fake():
         if mode == "exec":
             report = Path(sys.argv[sys.argv.index("-o") + 1])
             print("OpenAI Codex v0.177.4\n--------\nmodel: fake\nsession id: tid\n--------")
+            if scenario in ("stopped", "continued"):
+                prompt = sys.stdin.read()
+                if scenario == "continued":
+                    calls.write(json.dumps([sys.argv[-3:], prompt]) + "\n")
+                report.write_text("停止: 判断待ち\n" if scenario == "stopped" else "完了\n")
+                return
             report.write_text("完了\n" if "resume" in sys.argv else "未完了: 続きあり\n")
             return
         if scenario == "boot":
@@ -70,8 +76,15 @@ def fake():
                 assert params["serviceTier"] == "default"
                 if scenario == "lost":
                     return
-                if scenario in ("overrun", "archive-fail"):
+                if scenario == "overrun":
                     finish("停止: 見込み超過")
+                if scenario == "stopped":
+                    finish("停止: 判断待ち")
+                if scenario == "archive-fail":
+                    finish("完了")
+                if scenario == "continued":
+                    calls.write(json.dumps([params["threadId"], params["input"][0]["text"]]) + "\n")
+                    finish("完了")
                 if scenario == "exhausted":
                     finish(" \t未完了: 続きあり ")
                 if scenario in ("failed", "filtered"):
@@ -119,11 +132,12 @@ def entry(sandbox):  # noqa: F811
         return subprocess.run([str(root / "bin" / ("codex-" + program)), *map(str, args)],
                               env=env, capture_output=True, text=True, timeout=18)
 
-    def launch(scenario, transport=None):
+    def launch(scenario, transport=None, *, workdir=None, previous=None, request=None):
         env["SCENARIO"] = scenario
         if transport is not None:
             env["CODEX_IMPL_TRANSPORT"] = transport
-        result = invoke("impl", tmp, prompt, "日本語 '追記'" if scenario == "steer" else "impl")
+        target = ("--continue", previous) if previous else (workdir or tmp,)
+        result = invoke("impl", *target, request or prompt, "日本語 '追記'" if scenario == "steer" else "impl")
         assert result.returncode == 0, result.stderr
         assert len(result.stdout.splitlines()) == 1
         run = result.stdout.strip()
@@ -170,6 +184,96 @@ def test_default_transport(entry):
     expected = "app-server"
     assert f"transport={expected}" in base.with_suffix(".state").read_text().splitlines()
     assert calls.read_text().splitlines()[0] == expected
+
+
+@pytest.fixture
+def linked_tree(sandbox):  # noqa: F811
+    tmp, fake_bin, _, _ = sandbox
+    repo, worktree = tmp / "repo", tmp / "作業 tree"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                    "commit", "-qm", "initial", "--allow-empty"], check=True)
+    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "--detach", worktree], check=True)
+    (fake_bin / "git").unlink()
+    return worktree
+
+
+@pytest.mark.parametrize("transport", ["app-server", "exec"])
+def test_continue_stopped(entry, linked_tree, transport):
+    launch, invoke, calls = entry
+    source, _, base = launch("stopped", transport, workdir=linked_tree)
+    watch_done(invoke, source, base)
+    assert "session_id=tid" in base.with_suffix(".state").read_text().splitlines()
+    assert "archive" not in calls.read_text().splitlines()
+    calls.write_text("")
+    request = linked_tree.parent / "新しい依頼.md"
+    request.write_text((request.parent / "prompt").read_text() + "\n再開後だけの依頼 \"β\"\n")
+    run, _, result = launch("continued", transport, previous=source, request=request)
+    assert run != source
+    watch = watch_done(invoke, run, result)
+    state = result.with_suffix(".state").read_text().splitlines()
+    assert {f"continued_from={source}", f"workdir={linked_tree}", "run_exit=0"} <= set(state)
+    history = calls.read_text().splitlines()
+    assert "thread/start" not in history
+    if transport == "app-server":
+        assert history.count("thread/resume") == history.count("turn/start") == 1
+        assert history[-2:] == ["archive", "tid"]
+        assert f"VERDICT: {run}" in watch and "完了（判定行あり）" in invoke("status", run).stdout
+    target, body = next(json.loads(row) for row in history if row.startswith("["))
+    assert target == ("tid" if transport == "app-server" else ["--", "tid", "-"])
+    assert request.read_text() in body and "ハッシュ" in body and "報告の1行目" in body
+    assert "見込み量の超過で止まるとき" in body
+    assert result.with_suffix(".report").read_text() == "完了\n"
+
+
+@pytest.mark.parametrize("case,reason", [
+    pytest.param("missing", "state", id="missing"),
+    pytest.param("active", "終了を確認", id="active"),
+    pytest.param("report", "報告1行目", id="report"),
+    pytest.param("session", "会話 ID", id="session"),
+    pytest.param("gone", "作業先がありません", id="gone"),
+    pytest.param("replaced", "同じ作業場所", id="replaced"),
+    pytest.param("alias-active", "同じ会話の続きが実行中", id="alias-active"),
+])
+def test_continue_refuses_without_run(entry, linked_tree, case, reason):
+    launch, invoke, calls = entry
+    source, _, base = launch("stopped", workdir=linked_tree)
+    watch_done(invoke, source, base)
+    state = base.with_suffix(".state")
+    if case == "missing":
+        source = "absent"
+    elif case == "active":
+        state.write_text(state.read_text().replace("run_exit=0\n", ""))
+    elif case == "report":
+        base.with_suffix(".report").write_text("完了\n停止: 本文中\n")
+    elif case == "session":
+        state.write_text(state.read_text().replace("session_id=tid\n", ""))
+    elif case in ("gone", "replaced"):
+        linked_tree.rename(linked_tree.with_name("moved"))
+        if case == "replaced":
+            linked_tree.symlink_to(linked_tree.parent / "repo")
+    else:
+        _, _, active = launch("term", previous=source, request=linked_tree.parent / "prompt")
+        wait_for(lambda: active.with_suffix(".steer").exists())
+        alias = base.with_name("another-source")
+        alias.with_suffix(".state").write_text(state.read_text().replace(f"run_id={source}", f"run_id={alias.name}"))
+        alias.with_suffix(".report").write_bytes(base.with_suffix(".report").read_bytes())
+        source = alias.name
+    before = set(state.parent.glob("*.state")), calls.read_bytes()
+    refused = invoke("impl", "--continue", source, linked_tree.parent / "prompt")
+    assert refused.returncode != 0 and refused.stdout == "" and reason in refused.stderr
+    assert (set(state.parent.glob("*.state")), calls.read_bytes()) == before
+
+
+def test_resume_failure_retains_new_run(entry, linked_tree):
+    launch, invoke, calls = entry
+    source, _, base = launch("stopped", workdir=linked_tree)
+    watch_done(invoke, source, base)
+    run, _, result = launch("boot", previous=source, request=linked_tree.parent / "prompt")
+    assert run != source and "異常終了" in watch_done(invoke, run, result)
+    assert "run_exit=1" in result.with_suffix(".state").read_text().splitlines()
+    assert result.with_suffix(".report").read_text().startswith("異常終了:")
+    assert calls.read_text().splitlines().count("app-server") == 2
 
 
 @pytest.mark.parametrize("scenario,turns", [("exhausted", 4), ("archive-fail", 1)])

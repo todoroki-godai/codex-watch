@@ -18,6 +18,7 @@
 #
 # 使い方:
 #   codex-impl <worktree絶対パス> <プロンプトファイル> [ラベル]
+#   codex-impl --continue <止まった run id> <プロンプトファイル> [ラベル]
 # 出力:
 #   run id を1行で返す。以降 codex-status <run id> / codex-watch <run id> で観測する。
 set +x  # Credentials must never enter shell trace, including bash -x invocations.
@@ -29,7 +30,61 @@ ASTRA_REASON_INPUT="${CODEX_ASTRA_REASON:-}"
 MODEL_REASON_INPUT="${CODEX_MODEL_REASON:-}"
 unset CODEX_ASTRA_REASON CODEX_MODEL_REASON
 
-WORKDIR="${1:?worktree の絶対パスを指定してください}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
+CONTINUED_FROM='' CONTINUE_SESSION=''
+if [[ "${1:-}" == --continue ]]; then
+  CONTINUED_FROM="${2:?元の run id を指定してください}"
+  SOURCE_RUN="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$STATE_DIR" "$CONTINUED_FROM" <<'PYSOURCE'
+from pathlib import Path
+import sys
+from codex_rollout import session_from
+from round_gate import read_state_file
+
+directory, run = sys.argv[1:]
+
+def refuse(reason):
+    sys.exit(f'再開を拒否: {reason}')
+
+if Path(run).name != run or not run.isprintable() or run in ('.', '..'):
+    refuse('元の run ID が不正です')
+base = Path(directory) / run
+try:
+    state = read_state_file(Path(f'{base}.state'), strict=True)
+except (OSError, UnicodeError):
+    refuse('元の run の state を読めません')
+if state.get('run_id') != run:
+    refuse('元の run ID が state と一致しません')
+if 'run_exit' not in state:
+    refuse('元の run の終了を確認できません')
+try:
+    with Path(f'{base}.report').open(encoding='utf-8') as report:
+        first = report.readline()
+except (OSError, UnicodeError):
+    first = ''
+if not first.startswith('停止:'):
+    refuse('元の run の報告1行目が「停止:」ではありません')
+session = state.get('session_id', '')
+if session_from(f'session id: {session}') != session:
+    refuse('元の run に有効な会話 ID がありません')
+print(state.get('workdir', ''), session, state.get('worktree_id', ''), sep='\n')
+PYSOURCE
+)"
+  {
+    IFS= read -r WORKDIR
+    IFS= read -r CONTINUE_SESSION
+    IFS= read -r SOURCE_WORKTREE_ID
+  } <<< "$SOURCE_RUN"
+  shift
+  # Keep the lock open in run_codex, including while the first turn is starting.
+  exec 9>>"$STATE_DIR/continue-$CONTINUE_SESSION.lock"
+  if ! python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null; then
+    echo '再開を拒否: 同じ会話の続きが実行中か、排他を確保できません' >&2
+    exit 2
+  fi
+else
+  WORKDIR="${1:?worktree の絶対パスを指定してください}"
+fi
 PROMPT_FILE="${2:?プロンプトファイルのパスを指定してください}"
 LABEL="${3:-impl}"
 TRANSPORT="${CODEX_IMPL_TRANSPORT-app-server}"
@@ -44,7 +99,6 @@ esac
 
 
 # Inspect the file itself, before config/credentials/launch; never parse the caller's Bash.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Independently bind the helper response to the file bytes.
 WORK_KIND="$(python3 - "$SCRIPT_DIR/../lib/receipt_gate.py" "$PROMPT_FILE" "$WORKDIR" <<'PYRECEIPT'
 import hashlib
@@ -79,6 +133,14 @@ check_codex_summary_issue
 # --- 安全ガード: 共有 checkout / main 作業コピーへの書き込みを拒否する ---
 GIT_DIR_ABS="$(git -C "$WORKDIR" rev-parse --absolute-git-dir 2>/dev/null || true)"
 GIT_COMMON_ABS="$(git -C "$WORKDIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+WORKTREE_ID=''
+if [[ -d "$GIT_DIR_ABS" ]]; then
+  WORKTREE_ID="$(python3 -c 'import os, sys; print(":".join(f"{st.st_dev}:{st.st_ino}" for st in map(os.stat, sys.argv[1:])))' "$WORKDIR" "$GIT_DIR_ABS" 2>/dev/null)" || WORKTREE_ID=''
+fi
+if [[ -n "$CONTINUED_FROM" && ( -z "$WORKTREE_ID" || "$WORKTREE_ID" != "$SOURCE_WORKTREE_ID" ) ]]; then
+  echo '再開を拒否: 元の run と同じ作業場所・worktree を確認できません' >&2
+  exit 3
+fi
 
 if [[ "${CODEX_IMPL_ALLOW_MAIN:-0}" != "1" ]]; then
   if [[ -z "$GIT_DIR_ABS" ]]; then
@@ -146,7 +208,6 @@ elif [[ ${CODEX_IMPL_AWS_PROFILE+x} ]]; then
   exit 5
 fi
 
-STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
 mkdir -p "$STATE_DIR"
 prepare_codex_github_account
 
@@ -385,11 +446,13 @@ app_turn() {
 launch_turn() {
   local report="$1" session="$2"
   shift 2
+  [[ -z "$CONTINUED_FROM" ]] || exec 9>&-
+  # The first turn reads the assembled request from stdin. Auto-continuation supplies a short instruction.
   if [[ "$TRANSPORT" == app-server ]]; then
-    [[ -z "$session" ]] || app_turn "$report" "$session" < <(printf '%s\n' "$1")
-    app_turn "$report" ''
+    [[ $# == 0 ]] || app_turn "$report" "$session" < <(printf '%s\n' "$1")
+    app_turn "$report" "$session"
   elif [[ -n "$session" ]]; then
-    exec nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$report" resume -- "$session" "$1"
+    exec nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$report" resume -- "$session" "${1--}"
   else
     exec nohup "$CODEX_LAUNCH_EXECUTABLE" exec "${CODEX_EXEC_ARGS[@]}" -o "$report" -
   fi
@@ -430,7 +493,7 @@ run_codex() {
   warn_codex_fast_tier
   local initial_report="$REPORT_FILE"
   [[ "$TRANSPORT" != app-server ]] || initial_report="$next_report"
-  { launch_turn "$initial_report" '' \
+  { launch_turn "$initial_report" "$CONTINUE_SESSION" \
       < <(printf '%s\n' \
         "迷う点は合理的な暫定案を決めて進み、何を採ったか・理由を報告に書く（依頼文と決まり文句が止まると定めた条件には従う）。目的を満たすまで続け、途中の区切りで報告して終えない。止まってよいのは、${overrun_stop}頭の判断が要るとき・外部の事情で進めないときだけ。報告の1行目は、終えたら「完了」、理由があって止まるなら「停止: <理由>」${overrun_report}、どうしても途中で区切るなら「未完了: 続きあり」にする。" \
         '依頼文の設計レビューの行は起動口が確かめた（対象外のときは頭がそう判断した）。~/.claude/rules にある頭向けの着手前の関門（設計レビューの有無・巡・作業枝の土台の新しさ）を自分で当て直して止まらない。作業枝の土台が古くても止まらない（本線への取り込みは頭が行う）。依頼文が個別に定めた作業枝・止まる条件には従う。' \
@@ -446,6 +509,9 @@ run_codex() {
     filter_status=0
     codex_log_filtered "$TRANSPORT" "$LOG_FILE" || filter_status=$?
     if (( filter_status == 1 )); then mv "$next_report" "$REPORT_FILE" || status=$?; else status=1; fi
+  fi
+  if [[ -n "$CONTINUED_FROM" ]] && (( status != 0 )) && [[ ! -s "$REPORT_FILE" ]]; then
+    printf '%s\n' '異常終了: 続きの起動に失敗しました。ログを確認してください。' > "$REPORT_FILE"
   fi
   while (( count < 3 )) && read_continuation_report "$count" && (( status == 0 && ! stopped )); do
     # codex-watch と同じ遮断文言。読めないログでも続けない。
@@ -476,11 +542,17 @@ run_codex() {
       break
     fi
   done
-  if [[ "$TRANSPORT" == app-server ]]; then
+  local first_line=''
+  if [[ -f "$REPORT_FILE" ]]; then IFS= read -r first_line < "$REPORT_FILE" || :; fi
+  if [[ "$TRANSPORT" == app-server || "$first_line" == 停止:* ]]; then
     session_id="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
       'from pathlib import Path; import sys; from codex_rollout import log_header; print(log_header(Path(sys.argv[1]))[2] or "")' "$LOG_FILE")" || session_id=''
-    if [[ -n "$session_id" ]] && ! "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; then
-      printf 'スレッドの archive に失敗: %s\n' "$session_id"
+    if [[ -n "$session_id" ]]; then
+      if [[ "$first_line" == 停止:* ]]; then
+        printf 'session_id=%s\n' "$session_id" >> "$STATE_FILE"
+      elif ! "$CODEX_LAUNCH_EXECUTABLE" archive "$session_id" >/dev/null 2>&1; then
+        printf 'スレッドの archive に失敗: %s\n' "$session_id"
+      fi
     fi
   fi
   rm -f "$next_report" || :
@@ -491,7 +563,7 @@ run_codex() {
       printf 'Chromium の終了に失敗: %s\n' "${reason%%$'\n'*}"
     fi
   fi
-  if [[ "$TRANSPORT" == app-server ]]; then printf 'run_exit=%s\n' "$status" >> "$STATE_FILE"; fi
+  printf 'run_exit=%s\n' "$status" >> "$STATE_FILE"
   exit "$status"  # Run the EXIT trap in the background wrapper.
 }
 
@@ -505,6 +577,8 @@ run_codex() {
   echo "log=$LOG_FILE"
   echo "report=$REPORT_FILE"
   echo "workdir=$WORKDIR"
+  if [[ -n "$WORKTREE_ID" ]]; then printf 'worktree_id=%s\n' "$WORKTREE_ID"; fi
+  if [[ -n "$CONTINUED_FROM" ]]; then printf 'continued_from=%s\n' "$CONTINUED_FROM"; fi
   echo "prompt=$PROMPT_FILE"
   if [[ -n "$BROWSER_PORT" ]]; then printf 'browser_port=%s\n' "$BROWSER_PORT"; fi
   echo "mode=workspace-write"

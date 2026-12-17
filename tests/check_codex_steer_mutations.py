@@ -16,7 +16,7 @@ WATCH = "bin/codex-watch"
 STATUS = "bin/codex-status"
 HIT_SH = 'touch "$MUTATION_HIT"'
 HIT_PY = 'Path(os.environ["MUTATION_HIT"]).touch()'
-TURN = '  if [[ "$TRANSPORT" == app-server ]]; then\n    [[ -z "$session" ]]'
+TURN = '  if [[ "$TRANSPORT" == app-server ]]; then\n    [[ $# == 0 ]]'
 WAIT = '    wait_for_codex_child "$!"\n  } < "$LAUNCH_PROMPT"'
 DEFAULT_EXEC = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-exec}"'
 DEFAULT_APP = 'TRANSPORT="${CODEX_IMPL_TRANSPORT-app-server}"'
@@ -76,6 +76,24 @@ CASES = [
     ("leave-address", PY, '                address.unlink(missing_ok=True)',
      f'                {HIT_PY}', "test_term", 1),
     ("default-drift", SH, DEFAULT, f'{HIT_SH}\n{OTHER}', "test_default_transport", 1),
+    ("continue-new-thread", SH, '  { launch_turn "$initial_report" "$CONTINUE_SESSION"',
+     f'  {{ [[ -z "$CONTINUE_SESSION" ]] || {HIT_SH}; launch_turn "$initial_report" \'\'',
+     "test_continue_stopped[app-server]", 1),
+    ("continue-drop-request", SH, "      cat && printf",
+     f'      {{ [[ -z "$CONTINUE_SESSION" ]] && cat || {{ {HIT_SH}; cat >/dev/null; }}; }} && printf',
+     "test_continue_stopped[exec]", 1),
+    ("continue-stop-in-body", SH, "if not first.startswith('停止:'):",
+     f'{HIT_PY}\nif "停止:" not in Path(f"{{base}}.report").read_text():',
+     "test_continue_refuses_without_run[report]", 1),
+    ("continue-swap-worktree", SH, '"$WORKTREE_ID" != "$SOURCE_WORKTREE_ID"',
+     f'$( {HIT_SH}; printf %s "$WORKTREE_ID" ) != "$WORKTREE_ID"',
+     "test_continue_refuses_without_run[replaced]", 1),
+    ("continue-lock-by-run", SH, '  exec 9>>"$STATE_DIR/continue-$CONTINUE_SESSION.lock"',
+     f'  {HIT_SH}\n  exec 9>>"$STATE_DIR/continue-$CONTINUED_FROM.lock"',
+     "test_continue_refuses_without_run[alias-active]", 1),
+    ("continue-ignore-run-exit", SH, "if 'run_exit' not in state:",
+     f'{HIT_PY}\nif False:', "test_continue_refuses_without_run[active]", 1),
+    ("continue-positive", SH, TURN, f'  {HIT_SH}\n{TURN}', "test_exec_explicit", 0),
 ]
 
 if __name__ == "__main__":
@@ -86,6 +104,8 @@ if __name__ == "__main__":
                 stream.extractall(copy, filter="data")
             assert archive.wait() == 0
         for name, file, old, new, selector, expected in CASES:
+            if sys.argv[1:] and name not in sys.argv[1:]:
+                continue
             path, hit = copy / file, copy / (name + ".hit")
             original = path.read_text()
             changed = original
