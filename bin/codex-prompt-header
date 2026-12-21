@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from receipt_gate import is_research, previous_overrun, run
+from prompt_conflicts import FORBID, REQUIRE, conflicts, environment
 
 
 def single_line(value):
@@ -25,6 +26,8 @@ def main():
         parser.add_argument(f'--{name}', type=single_line, required=True)
     for name in ('review-run', 'cumulative', 'must', 'ladder'):
         parser.add_argument(f'--{name}', type=single_line)
+    parser.add_argument('--forbid', action='append', default=[], choices=sorted(FORBID), help='依頼文で禁じること（複数可）')
+    parser.add_argument('--require', action='append', default=[], choices=sorted(REQUIRE), help='依頼文で必須とすること（複数可）')
     parser.add_argument('--workdir', type=Path, default=Path.cwd(), help='履歴を確認する作業場所（既定: 現在地）')
     parser.add_argument('--restart', type=single_line, help='前回の停止理由と今回変えたこと')
     parser.add_argument('--overdesign', type=single_line,
@@ -41,6 +44,13 @@ def main():
     if not args.restart and previous_overrun(state_dir, args.workdir):
         parser.error('--restart に前回の停止理由と今回変えたことを書いてください')
 
+    found = conflicts(args.forbid, args.require)
+    problems, env_line, notes = environment(args.workdir, need_commit='commit' not in args.forbid and not is_research(args.size))
+    if found or problems:
+        parser.error('依頼を出せません:\n- ' + '\n- '.join(found + problems))
+    for note in notes:
+        print('注意: ' + note, file=sys.stderr)
+
     source = f'{args.source}（run id: {args.review_run}）' if review else args.source
     lines = [f'直しの出所: {source}']
     if review:
@@ -55,6 +65,12 @@ def main():
     ))
     if not is_research(args.size):
         lines.append('ファイル数か行数が1.5倍を超えそうなら書き続けずに止め、超える理由と縮める案を報告する。')
+    if args.forbid:
+        lines.append('禁止: ' + '・'.join(FORBID[name] for name in args.forbid))
+    if args.require:
+        lines.append('必須: ' + '・'.join(REQUIRE[name] for name in args.require))
+    if env_line:
+        lines.append(env_line)
     lines.extend((f'共通部品: {args.common}', f'見込み: {args.minutes}分', f'課題: #{args.issue}'))
     header = '\n'.join(lines) + '\n'
     status = run(argparse.Namespace(entrypoint='codex', workdir=args.workdir), header=header)

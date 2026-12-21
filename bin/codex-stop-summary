@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Codex の run の報告1行目を、完了・停止・未完了と止まりの型に分けて数える（件数の再現用）。
+
+使い方: codex-stop-summary [日付 YYYYMMDD（既定: 今日）]   読む場所: $CODEX_WATCH_DIR（既定 ~/.codex-watch）
+型は報告1行目と本文の語句で振る機械分類（境界の数件は読んで直す）。レビュー出力（設計修正要・実装着手可・判定保留）は数えない。
+"""
+import collections
+import datetime
+import os
+import re
+import sys
+from pathlib import Path
+
+
+def first_line(path):
+    for line in path.read_text(errors='replace').splitlines():
+        if line.strip():
+            return line.strip()
+    return ''
+
+
+def kind(first, body):
+    if first.startswith('未完了'):
+        return 'E1 自分で区切った（未完了）'
+    if '見込み超過' in first or '150行を超える' in first:
+        return 'B 見込み超過'
+    if re.search('申し訳|続けるべき|停止を求められた条件に当てはまる理由は確認できておらず', body) or re.search(
+            '完了できて|完了できませんでした|完遂できなかった|継続できませんでした|検証を完了できていません', first):
+        return 'E2 停止と書いたが停止条件に当たらない'
+    if re.search('commit.*拒否|アカウント|認証|を拒否|実行環境の制限|取得できない|Vitest|権限がありません|作業場所を作れません|専用 worktree|書き込み禁止', first):
+        return 'C 環境・権限・導入'
+    if re.search('変異|破壊確認|陰性|commit はしない|緑のまま|再生入口|両立', first):
+        return 'D 依頼の条件どうしが両立しない'
+    return 'A 判断を頭へ返した（食い違い・材料不足）'
+
+
+def main():
+    day = sys.argv[1] if len(sys.argv) > 1 else datetime.date.today().strftime('%Y%m%d')
+    state = Path(os.environ.get('CODEX_WATCH_DIR') or Path.home() / '.codex-watch')
+    firsts, types = collections.Counter(), collections.Counter()
+    for report in sorted(state.glob(f'*{day}-*.report')):
+        first = first_line(report)
+        word = next((w for w in ('完了', '停止', '未完了') if first.startswith(w)), None)
+        if word is None:
+            continue
+        firsts[word] += 1
+        if word != '完了':
+            types[kind(first, report.read_text(errors='replace'))] += 1
+    total = sum(firsts.values())
+    print(f'{day}: 完了+停止+未完了 = {total}（' + '・'.join(f'{k} {v}' for k, v in firsts.items()) + '）')
+    for name, count in sorted(types.items()):
+        print(f'  {name}: {count}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
