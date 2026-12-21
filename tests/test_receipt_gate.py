@@ -56,14 +56,17 @@ def test_shared_guidance(tmp_path):
 @pytest.mark.parametrize('entry', ['codex', 'cc'])
 @pytest.mark.parametrize('volume', ['', '見込み量: 1ファイル・1行\n見込み量: 2ファイル・2行',
     ' 見込み量: 1ファイル・1行', '見込み量：1ファイル・1行',
-    '見込み量: ファイル・行', '見込み量: 1ファイル', '見込み量: 1行', '見込み量: なし', '見込み量: なし（　）'])
+    '見込み量: ファイル・行', '見込み量: 1ファイル', '見込み量: 1行', '見込み量: なし', '見込み量: なし（　）',
+    '見込み量: なし（3ファイル・20行）', '見込み量: なし（20行・3ファイル）'])
 def test_volume_reject(tmp_path, entry, volume):
     result = run(tmp_path, '直しの出所: なし\n' + volume, entry)
     assert result.returncode == 2 and '見込み量:' in result.stderr.decode()
 
 
 @pytest.mark.parametrize('entry', ['codex', 'cc'])
-@pytest.mark.parametrize('volume', ['見込み量: 16ファイル・90行', '見込み量: なし（調査のみ）'])
+@pytest.mark.parametrize('volume', ['見込み量: 16ファイル・90行', '見込み量: なし（調査のみ）',
+    '見込み量: なし（調べとシートへの1行の追記だけ）', '見込み量: なし（3行目を直す）',
+    '見込み量: なし（1ファイルの調査）'])
 def test_volume_pass(tmp_path, entry, volume):
     assert run(tmp_path, '直しの出所: なし\nいま起きている件数: 1件\n' + volume, entry).returncode == 0
 
