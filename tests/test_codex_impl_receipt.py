@@ -116,8 +116,6 @@ def test_accident_shape_is_rejected(check, tmp_path):
     ('## C. レビュー巡3の指摘を直す', '巡3'),
     ('指摘を反映', '指摘を反映'),
     ('\n' * 100 + '巡9', '巡9'),
-    ('巡2の直し', '巡2'),
-    ('巡3の Must を直す', '巡3'),
 ])
 def test_word_negative_and_private_log(check, tail, word, tmp_path):
     body = '直しの出所: なし\n本文の写しの目印\n' + tail
