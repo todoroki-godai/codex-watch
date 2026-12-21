@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIB = 'lib/prompt_conflicts.py'
 CASES = [
     ('M1 commit 禁止と変異の衝突を外す', LIB, "if need and 'commit' in forbid:", "if need and 'commit-x' in forbid:"),
-    ('M2 作業場所・部品導入の禁止との衝突を外す', LIB, "if need and name in forbid:", "if False:"),
+    ('M2 作業場所・部品導入の必須と禁止の衝突を外す', LIB, "if name in require and name in forbid:", "if False:"),
+    ('M16 変異確認だけで作業場所・導入の禁止を拒否する（宣言なしで拒否）', LIB, "if name in require and name in forbid:", "if name in forbid and need:"),
     ('M3 陰性試験まで専用の作業場所を要求する', LIB, "MUTATION_NEEDS = ('mutation',)", "MUTATION_NEEDS = ('mutation', 'negative-test')"),
     ('M4 実環境の試しと書き込み禁止の衝突を外す', LIB, "if 'real-trial' in require and 'write' in forbid:", "if False:"),
     ('M5 hooksPath の確認を外す', LIB, "Path(hooks).name != '.githooks'", "False"),
@@ -42,6 +43,7 @@ def run_tests(work):
 def copy_tree(work):
     for sub in ('bin', 'lib'):
         shutil.copytree(ROOT / sub, work / sub, ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copytree(ROOT / 'docs', work / 'docs')
     (work / 'tests').mkdir()
     shutil.copy(ROOT / 'tests/test_prompt_conflicts.py', work / 'tests')
 

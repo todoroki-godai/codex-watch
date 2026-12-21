@@ -8,22 +8,24 @@ from pathlib import Path
 FORBID = {'commit': 'commit しない', 'write': '実環境・共有物へ書き込まない', 'new-worktree': '作業場所を作らない',
           'install': '部品を導入しない', 'gh-write': 'gh へ書き込まない'}
 REQUIRE = {'mutation': '本物のソースを書き換える変異確認', 'negative-test': '陰性試験（一時の場所で完結するもの）',
-           'real-trial': '実環境に対する書き込みなしの試し', 'issue-record': '課題への記録'}
+           'real-trial': '実環境に対する書き込みなしの試し', 'issue-record': '課題への記録',
+           'new-worktree': '専用の作業場所を作る', 'install': '部品を導入する'}
 MUTATION_NEEDS = ('mutation',)  # 一時の場所で完結する陰性試験は、専用の作業場所も commit も要らないので衝突させない
 
 
 def conflicts(forbid, require):
-    """両立しない組を、理由と直し方つきの文で返す。空なら両立する。"""
+    """両立しない組を、理由と直し方つきの文で返す。空なら両立する。拒否するのは、頭が必要と宣言した分だけ。"""
     forbid, require, found = set(forbid), set(require), []
     need = [REQUIRE[name] for name in MUTATION_NEEDS if name in require]
+    # 実装の依頼は「commit まで」という起動契約で commit が確定している。変異確認は試す実装を commit 済みにする決め
     if need and 'commit' in forbid:
         found.append(f'{"・".join(need)}は、試す実装を commit 済みにして専用の作業場所で回す決め'
                      '（~/.claude/refs/verify-checks-by-breaking.md）なので、commit 禁止と両立しません。'
                      'commit 禁止を外すか、これらを頭が commit した後の別の依頼に分けてください。')
-    for name in ('new-worktree', 'install'):
-        if need and name in forbid:
-            found.append(f'{"・".join(need)}は専用の作業場所と部品が要るのに「{FORBID[name]}」と書かれています。'
-                         '禁止を外し、頭が用意した専用の作業場所（部品の導入済み）のパスを依頼文に書いてください。')
+    for name in ('new-worktree', 'install'):  # 同じ名前を禁止と必須の両方に宣言したときだけ拒否する
+        if name in require and name in forbid:
+            found.append(f'「{REQUIRE[name]}」を必須としながら「{FORBID[name]}」とも書かれています。'
+                         'どちらかを外すか、頭が先に済ませて依頼文にパスを書いてください。')
     if 'real-trial' in require and 'write' in forbid:
         found.append('書き込みなしの試しでも fetch・排他ロックが共有の Git へ書くことがあります。'
                      '「書き込まない」と両立しないので、試す範囲を決めて禁止の文を書き直してください。')

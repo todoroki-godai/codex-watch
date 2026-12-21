@@ -45,9 +45,14 @@ def test_negative_commit_forbid_with_mutation(repo, tmp_path):
     assert 'commit 禁止' in result.stderr and '別の依頼に分けて' in result.stderr
 
 
-def test_negative_no_worktree_with_negative_test(repo, tmp_path):
-    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'mutation')
-    assert result.returncode == 2 and not result.stdout and '専用の作業場所' in result.stderr
+def test_negative_worktree_both_required_and_forbidden(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'new-worktree')
+    assert result.returncode == 2 and not result.stdout and '専用の作業場所を作る' in result.stderr
+
+
+def test_negative_install_both_required_and_forbidden(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'install', '--require', 'install')
+    assert result.returncode == 2 and not result.stdout and '部品を導入する' in result.stderr
 
 
 def test_negative_write_forbid_with_real_trial(repo, tmp_path):
@@ -99,6 +104,22 @@ def test_positive_negative_test_in_temp_dir_needs_no_worktree_or_commit(repo, tm
     result = header(repo, tmp_path, '--forbid', 'new-worktree', '--forbid', 'install', '--forbid', 'commit',
                     '--require', 'negative-test')
     assert result.returncode == 0, result.stderr
+
+
+def test_positive_mutation_alone_is_not_rejected_by_worktree_or_install_forbid(repo, tmp_path):
+    # 拒否は「必要」と宣言したときだけ。mutation だけでは作業場所・導入の禁止と衝突させない
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--forbid', 'install', '--require', 'mutation')
+    assert result.returncode == 0, result.stderr
+
+
+def test_positive_worktree_required_without_forbid_passes(repo, tmp_path):
+    result = header(repo, tmp_path, '--require', 'new-worktree', '--require', 'install')
+    assert result.returncode == 0 and '必須: 専用の作業場所を作る・部品を導入する' in result.stdout
+
+
+def test_commit_is_fixed_by_launch_contract_in_design_doc():
+    doc = (ROOT / 'docs/2026-12-21-stop-rules-design.md').read_text()
+    assert '実装の依頼は「commit まで」という起動契約で commit が確定している' in doc
 
 
 def test_positive_no_commit_request_only_warns_on_missing_commit_setup(tmp_path):

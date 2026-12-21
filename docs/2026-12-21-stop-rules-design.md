@@ -15,11 +15,12 @@
 依頼文が個別に書いた止まる条件も、上のどれでもなければ止まらず安全側の既定で進める（`bin/codex-impl` の設計レビュー行の定型）。
 
 ## 2. 禁止と必須の衝突検査（`bin/codex-prompt-header` と `lib/prompt_conflicts.py`）
-頭が `--forbid`（commit・write・new-worktree・install・gh-write）と `--require`（mutation・negative-test・real-trial・issue-record）を宣言した分だけ、起動前に次の組を拒否する。理由と直し方を添える。
+頭が `--forbid`（commit・write・new-worktree・install・gh-write）と `--require`（mutation・negative-test・real-trial・issue-record・new-worktree・install）を宣言した分だけ、起動前に次の組を拒否する。理由と直し方を添える。
 - commit 禁止 × 本物のソースを書き換える変異確認（試す版は commit 済みで専用の作業場所が要る決め）
-- 作業場所を作らない／部品を導入しない × 変異確認
+- 作業場所を作らない × 専用の作業場所が必要と宣言（`--require new-worktree`）／部品を導入しない × 導入が必要と宣言（`--require install`）。同じ名前を禁止と必須の両方に宣言したときだけ拒否する。変異確認だけでは拒否しない（必要かは頭が宣言する）
 - 書き込まない × 実環境に対する試し（fetch・排他ロックが共有の Git へ書く）
 - gh に書き込まない × 課題への記録
+commit は、実装の依頼は「commit まで」という起動契約で commit が確定している（拒否は維持する）。
 一時の場所で完結する陰性試験（`negative-test`）は、専用の作業場所も commit も要らないので衝突させない。`real-trial` は、頭が `--require real-trial` で明示宣言したときだけ検査する（依頼文の本文の語は見ない）。
 
 ## 3. 環境の確認
