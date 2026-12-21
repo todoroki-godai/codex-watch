@@ -194,7 +194,8 @@ def run(args, *, header=None):
     elif source[0].startswith('なし'):
         source_line = next(i for i, line in enumerate(body.splitlines())
                            if line.startswith('直しの出所:'))
-        match = re.search(r'レビュー.{0,20}巡[0-9]|巡[0-9].{0,20}指摘|指摘を反映', '\n'.join(body.splitlines()[source_line + 1:]))
+        text = body if header is not None else '\n'.join(body.splitlines()[source_line + 1:])
+        match = re.search(r'巡[0-9]|指摘を反映', re.sub(r'巡[0-9]+(?:\s*→\s*巡[0-9]+)+', '', text))
         if match:
             reason = '出所を「レビュー…」に直し、受領の3行を書く必要があります。語で見ているだけ・言い換えは通る。'
     elif source[0].startswith('レビュー'):
@@ -266,7 +267,7 @@ def run(args, *, header=None):
 受領③7段: M1は㋑、既存の起動口を再利用
 レビュー由来でなければ「直しの出所: なし（新規実装）」を1行。
 既知の書き方だけを見る・自己申告なので迂回できる（捕まえるのは書き忘れ）。
-「なし」の本文は レビューに続く巡番号|指摘を反映 で検査します。語で見ているだけ・言い換えは通る。
+「なし」の本文は 巡[0-9]|指摘を反映 で検査します（履歴の矢印表記「巡N→巡M」だけは除いて判定）。語で見ているだけ・言い換えは通る。
 「レビュー」の依頼文は、出所・受領の行を含む本文全体に Should の語（大文字小文字を問わない）があれば止まります。件数（例: Should 0件）も書かず、本人が承認した中程度の指摘を直すときも語を使わずに書く。""", file=sys.stderr)
     return 2
   if args.entrypoint == 'codex':

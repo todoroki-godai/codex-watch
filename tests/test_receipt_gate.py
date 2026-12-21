@@ -194,6 +194,7 @@ def test_history_round_is_not_a_review_source(tmp_path):
     assert result.returncode == 0
 
 
-def test_review_round_still_requires_receipt(tmp_path):
-    result = run(tmp_path, '直しの出所: なし\nレビュー巡1の修正\n見込み量: 1ファイル・1行\n共通部品: 新規\n')
+@pytest.mark.parametrize('line', ['レビュー巡1の修正', '巡2の直し', '巡3の Must を直す'])
+def test_review_round_still_requires_receipt(tmp_path, line):
+    result = run(tmp_path, '直しの出所: なし\n' + line + '\n見込み量: 1ファイル・1行\n共通部品: 新規\n')
     assert result.returncode == 2 and 'レビュー'.encode() in result.stderr
