@@ -187,3 +187,13 @@ def test_overrun_clock_after_enumeration(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, 'glob', lambda self, pattern: (next(clock) and p for p in original(self, pattern)))
     monkeypatch.setattr(receipt_gate.time, 'time', lambda: next(clock))
     assert receipt_gate.previous_overrun(tmp_path, tmp_path)
+
+
+def test_history_round_is_not_a_review_source(tmp_path):
+    result = run(tmp_path, '直しの出所: なし\n経緯: 巡1→巡2\n見込み量: 1ファイル・1行\n共通部品: 新規\n')
+    assert result.returncode == 0
+
+
+def test_review_round_still_requires_receipt(tmp_path):
+    result = run(tmp_path, '直しの出所: なし\nレビュー巡1の修正\n見込み量: 1ファイル・1行\n共通部品: 新規\n')
+    assert result.returncode == 2 and 'レビュー'.encode() in result.stderr

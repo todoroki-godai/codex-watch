@@ -70,6 +70,9 @@ def fake():
                 assert params["serviceTier"] == "default"
                 if method.endswith("resume"):
                     assert params["threadId"] == thread
+                if scenario == "resume-archived" and method.endswith("resume"):
+                    emit(id=rid, error={"code": -32000, "message": f"session {thread} is archived"})
+                    continue
                 turn = "second" if method.endswith("resume") else "first"
                 profile = ":workspace" if scenario == "permissions" else params["permissions"]
                 emit(id=rid, result={"thread": {"id": thread}, "cwd": os.getcwd(), "approvalPolicy": "never",
@@ -439,6 +442,25 @@ def test_resume_turn_error_retains_session(entry, linked_tree):
     history = calls.read_text().splitlines()
     assert "thread/resume" in history and "turn/start" in history and "archive" not in history
     assert "session_id=tid" in result.with_suffix(".state").read_text().splitlines()
+
+
+def test_resume_archived_session_tells_how_to_unarchive(entry, linked_tree):
+    launch, invoke, calls = entry
+    source, _, base = launch("stopped", workdir=linked_tree)
+    watch_done(invoke, source, base)
+    run, _, result = launch("resume-archived", previous=source)
+    watch_done(invoke, run, result)
+    text = result.with_suffix(".log").read_text() + result.with_suffix(".report").read_text()
+    assert "is archived" in text and "保管を解除" in text
+
+
+def test_resume_other_error_has_no_unarchive_hint(entry, linked_tree):
+    launch, invoke, calls = entry
+    source, _, base = launch("stopped", workdir=linked_tree)
+    watch_done(invoke, source, base)
+    run, _, result = launch("resume-turn-error", previous=source)
+    watch_done(invoke, run, result)
+    assert "保管を解除" not in result.with_suffix(".log").read_text() + result.with_suffix(".report").read_text()
 
 
 def test_resume_failure_retains_new_run(entry, linked_tree):

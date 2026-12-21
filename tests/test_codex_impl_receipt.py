@@ -113,9 +113,9 @@ def test_accident_shape_is_rejected(check, tmp_path):
 
 
 @pytest.mark.parametrize('tail,word', [
-    ('## C. レビュー巡3の指摘を直す', '巡3'),
+    ('## C. レビュー巡3の指摘を直す', 'レビュー巡3'),
     ('指摘を反映', '指摘を反映'),
-    ('\n' * 100 + '巡9', '巡9'),
+    ('\n' * 100 + '巡9の指摘', '巡9の指摘'),
 ])
 def test_word_negative_and_private_log(check, tail, word, tmp_path):
     body = '直しの出所: なし\n本文の写しの目印\n' + tail
@@ -184,7 +184,7 @@ def test_should_gate_positive_controls(check, tmp_path, body):
     ((REVIEW.replace('レビュー巡1', 'レビュー巡1（Must1・Should2）'), 'メモ: Should\n' + REVIEW),
      "r'Should', body, re.IGNORECASE",
      "r'Should', '\\n'.join(body.splitlines()[next(i for i, line in enumerate(body.splitlines()) if line.startswith('直しの出所:')) + 1:]), re.IGNORECASE", 2),
-    ('直しの出所: なし\n[Should]\n', "match = re.search(r'巡[0-9]|指摘を反映',", "match = re.search(r'Should',", 71),
+    ('直しの出所: なし\n[Should]\n', "match = re.search(r'レビュー.{0,20}巡[0-9]|巡[0-9].{0,20}指摘|指摘を反映',", "match = re.search(r'Should',", 71),
 ])
 def test_should_gate_mutations(check, body, old, new, expected):
     for prompt in body if isinstance(body, tuple) else (body,):
@@ -327,6 +327,11 @@ def test_volume_guidance(check, volume):
     r = check('直しの出所: なし\n' + volume)
     assert r.returncode == 2 and '半角コロン' in r.stderr
     assert '照合に失敗' not in r.stderr and '受領①累計:' not in r.stderr
+
+
+def test_volume_guidance_mentions_new_test_files(check):
+    r = check('直しの出所: なし\n見込み量: 多い')
+    assert r.returncode == 2 and '新しい試験ファイルも数えてください' in r.stderr
 
 
 @pytest.mark.parametrize('program', ['import sys; sys.exit(1)', 'print("wrong")'])

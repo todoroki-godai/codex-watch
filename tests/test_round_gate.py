@@ -863,6 +863,15 @@ def test_check_goal_cut_rejects_reordered_or_malformed_fields(raw):
     assert result.status == "blocked"
 
 
+def test_check_goal_cut_text_start_explains_numeric_first():
+    result = rg.check_goal_cut("1本/設計 | 根拠: 実測 | 取得日: 2026-12-21".replace("1本", "約1本"))
+    assert result.status == "blocked" and "先頭は必ず数値" in result.message
+
+
+def test_check_goal_cut_numeric_start_passes():
+    assert rg.check_goal_cut("1本/設計 | 根拠: 実測 | 取得日: 2026-12-21").status == "ok"
+
+
 def test_check_goal_cut_rejects_newline_injection():
     # state（1行1キー）への偽行注入を防ぐ
     result = rg.check_goal_cut(f"{VALID_GOAL_CUT}\nreview_target=pr:o/r#1")
