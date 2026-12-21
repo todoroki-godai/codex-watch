@@ -46,8 +46,8 @@ def test_negative_commit_forbid_with_mutation(repo, tmp_path):
 
 
 def test_negative_no_worktree_with_negative_test(repo, tmp_path):
-    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'negative-test')
-    assert result.returncode == 2 and not result.stdout and '--mutation-worktree' in result.stderr
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'mutation')
+    assert result.returncode == 2 and not result.stdout and '専用の作業場所' in result.stderr
 
 
 def test_negative_write_forbid_with_real_trial(repo, tmp_path):
@@ -80,45 +80,47 @@ def test_evasion_duplicate_and_order(repo, tmp_path):
     assert result.returncode == 2 and 'commit 禁止' in result.stderr
 
 
-def test_evasion_fake_mutation_worktree(repo, tmp_path):
-    fake = tmp_path / 'fake'
-    fake.mkdir()
-    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'mutation', '--mutation-worktree', str(fake))
-    assert result.returncode == 2 and '--mutation-worktree' in result.stderr
-
-
-def test_evasion_worktree_without_dependencies(repo, tmp_path):
-    bare = tmp_path / 'bare'
-    (bare / '.git').mkdir(parents=True)
-    result = header(repo, tmp_path, '--forbid', 'install', '--require', 'negative-test', '--mutation-worktree', str(bare))
-    assert result.returncode == 2 and '--mutation-worktree' in result.stderr
-
-
-def test_evasion_mutation_worktree_does_not_lift_commit(repo, tmp_path):
-    ready = tmp_path / 'ready'
-    (ready / 'node_modules').mkdir(parents=True)
-    (ready / '.git').mkdir()
-    result = header(repo, tmp_path, '--forbid', 'commit', '--require', 'mutation', '--mutation-worktree', str(ready))
-    assert result.returncode == 2 and 'commit 禁止' in result.stderr
-
-
 # --- 陽性対照: 両立する依頼は通り、行が出て、既存の受領判定も通る
 def test_positive_header_lines_and_gate(repo, tmp_path):
     (repo / '.githooks').mkdir()
     git(repo, 'config', 'core.hooksPath', '.githooks')
-    ready = tmp_path / 'ready'
-    (ready / 'node_modules').mkdir(parents=True)
-    (ready / '.git').mkdir()
-    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--forbid', 'install', '--require', 'mutation',
-                    '--mutation-worktree', str(ready))
+    result = header(repo, tmp_path, '--forbid', 'gh-write', '--require', 'mutation')
     assert result.returncode == 0, result.stderr
-    assert '禁止: 作業場所を作らない・部品を導入しない' in result.stdout and '必須: 変異確認' in result.stdout
+    assert '禁止: gh へ書き込まない' in result.stdout and '必須: 本物のソースを書き換える変異確認' in result.stdout
     assert '頭が済ませた環境:' in result.stdout and 'core.hooksPath=.githooks' in result.stdout
     prompt = tmp_path / 'prompt.md'
     prompt.write_text(result.stdout)
     gate = subprocess.run([sys.executable, str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex',
                            '--file', str(prompt), '--workdir', str(repo)], capture_output=True, text=True)
     assert gate.returncode == 0, gate.stderr
+
+
+def test_positive_negative_test_in_temp_dir_needs_no_worktree_or_commit(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--forbid', 'install', '--forbid', 'commit',
+                    '--require', 'negative-test')
+    assert result.returncode == 0, result.stderr
+
+
+def test_positive_no_commit_request_only_warns_on_missing_commit_setup(tmp_path):
+    bare = tmp_path / 'bare'
+    bare.mkdir()
+    git(bare, 'init', '-q')
+    (bare / '.githooks').mkdir()
+    result = header(bare, tmp_path, '--forbid', 'commit')
+    assert result.returncode == 0 and 'user.email' in result.stderr and 'core.hooksPath' in result.stderr
+
+
+def test_positive_read_only_research_only_warns(tmp_path):
+    bare = tmp_path / 'bare'
+    bare.mkdir()
+    git(bare, 'init', '-q')
+    env = {**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(tmp_path),
+           'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_SYSTEM': '/dev/null'}
+    options = [*BASE]
+    options[options.index('--size') + 1] = 'なし（読むだけの調査）'
+    result = subprocess.run([str(ROOT / 'bin/codex-prompt-header'), *options, '--workdir', str(bare)],
+                            cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert result.returncode == 0 and 'user.email' in result.stderr
 
 
 def test_positive_absolute_hooks_path(repo, tmp_path):
