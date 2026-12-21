@@ -329,6 +329,11 @@ def test_volume_guidance(check, volume):
     assert '照合に失敗' not in r.stderr and '受領①累計:' not in r.stderr
 
 
+def test_volume_guidance_mentions_new_test_files(check):
+    r = check('直しの出所: なし\n見込み量: 多い')
+    assert r.returncode == 2 and '新しい試験ファイルも数えてください' in r.stderr
+
+
 @pytest.mark.parametrize('program', ['import sys; sys.exit(1)', 'print("wrong")'])
 def test_helper_failure_guidance(check, program):
     r = check(REVIEW, helper_program=program)

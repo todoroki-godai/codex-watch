@@ -245,7 +245,10 @@ async def run(executable, cwd, report, resume, state, run_id, version, model, co
         except (Exception, asyncio.CancelledError) as error:
             if isinstance(error, Refused) and FILTER in str(error):
                 print("app-server: FILTERED", flush=True)
-            raise Refused(f"{connection.stage}: {str(error) or type(error).__name__}") from None
+            detail = str(error) or type(error).__name__
+            if connection.stage == "thread/resume" and "archived" in detail.lower():
+                detail += "（会話が保管済みです。Codex の会話一覧で保管を解除してから再実行してください）"
+            raise Refused(f"{connection.stage}: {detail}") from None
         finally:
             turn = connection.turn or connection.started
             if turn and (not connection.done.done() or connection.done.result().get("disconnected")):

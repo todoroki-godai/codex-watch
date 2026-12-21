@@ -79,6 +79,7 @@ def check_dispatch(result, state, before, verdict, stage=None, prior=0):
     assert before <= datetime.datetime.fromisoformat(entry['time']) <= datetime.datetime.now(datetime.timezone.utc)
     warnings = [s for s in result.stderr.splitlines() if s.startswith('routing警告:')]
     assert len(warnings) == 1
+    assert '発注は停止しません' in warnings[0]
     assert {'timeout': '時間切れ', 'missing': '部品なし'}.get(verdict, 'routing警告:') in warnings[0]
     assert 'SYNTHETIC_SECRET' not in result.stderr + '\n'.join(lines)
     assert 'SYNTHETIC_PROMPT' not in result.stderr + '\n'.join(lines)

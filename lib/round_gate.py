@@ -224,7 +224,7 @@ def check_goal_cut(raw: str, mandatory_gate: str = "") -> GoalCutCheck:
         return GoalCutCheck(
             "blocked",
             "REVIEW_GOAL_CUT の形式が不正です。期待する形式: "
-            f"<数値><単位> | 根拠: <出所> | 取得日: YYYY-MM-DD。{GOAL_CUT_EXAMPLE}",
+            f"<数値><単位> | 根拠: <出所> | 取得日: YYYY-MM-DD（先頭は必ず数値。「1本/設計」のような文字始まりは不可）。{GOAL_CUT_EXAMPLE}",
             value,
         )
     number_str, unit, _basis, year, month, day = m.groups()

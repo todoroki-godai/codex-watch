@@ -176,7 +176,7 @@ def observe(state_dir, run_id, target, kind, workdir, prompt=None, record=None, 
                  verdict=verdict, stopped_at=stopped, reasons=reasons)
     label = {'pass': '全段通過', 'would_block': '停止相当', 'error': '処理失敗',
              'invalid': '出力不正', 'timeout': '時間切れ', 'missing': '部品なし'}[verdict]
-    notice = 'routing警告: ' + label + ' ' + json.dumps(entry, ensure_ascii=True, separators=(',', ':'))
+    notice = 'routing警告: （発注は停止しません） ' + label + ' ' + json.dumps(entry, ensure_ascii=True, separators=(',', ':'))
     try:
         line = (json.dumps(entry, ensure_ascii=True, separators=(',', ':')) + '\n').encode()
         fd = os.open(Path(state_dir) / 'routing-warn.jsonl', os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

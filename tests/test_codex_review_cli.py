@@ -182,6 +182,17 @@ def test_review_effort_defaults(fake_bin, tmp_path, monkeypatch, model, effort, 
     assert f"requested_effort={expected}" in state
 
 
+def test_cli_generated_prompt_distinguishes_hash_and_read_only(fake_bin: Path, tmp_path: Path):
+    result = _run(
+        fake_bin, tmp_path, review_target="issue:example-org/example-repo#1",
+        review_goal_cut=VALID_GOAL_CUT, gate_check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompt = list((tmp_path / "state").glob("*.prompt.*"))[0].read_text()
+    assert "対象集合の内容ハッシュを " in prompt
+    assert "読み取り専用のため、依頼文に書き込み先の指定があってもファイルに書かず" in prompt
+
+
 def test_cli_generated_prompt_requires_evidence_for_must(fake_bin: Path, tmp_path: Path):
     result = _run(
         fake_bin, tmp_path, review_target="issue:example-org/example-repo#1",
