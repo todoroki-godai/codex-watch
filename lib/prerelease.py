@@ -258,8 +258,12 @@ def evaluate(target, workdir: str, state_dir: Path, body: str, total: int,
         raise ValueError('既定枝commitを取得できません')
     for path, expected in project['policies'].items():
         for ref in (f'origin/{branch}', commit):
-            if git(workdir, 'rev-parse', f'{ref}:{path}') != expected:
-                raise ValueError('公開終了・規則欠落・未知版です')
+            try:
+                actual = git(workdir, 'rev-parse', f'{ref}:{path}')
+            except ValueError:
+                actual = None
+            if actual != expected:
+                raise ValueError(f'公開終了・規則欠落・未知版です: {ref}:{path} を確認し config/prerelease-projects.json の登録を更新してください')
             entry = git(workdir, 'ls-tree', ref, '--', path).split()
             if not entry or entry[0] != '100644':
                 raise ValueError('規則は追跡された通常ファイルだけです')

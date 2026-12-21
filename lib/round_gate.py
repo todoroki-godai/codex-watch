@@ -33,9 +33,9 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 RE_INHERIT = re.compile(r"前身[^#]*PR[^#]*#([0-9]+)")
-RE_ADJUDICATED_SPLIT = re.compile(r"切り出し（本人裁定[:：][^）\n]*[^\s）][^）\n]*）・設計0巡・コード0巡から")
+RE_ADJUDICATED_SPLIT = re.compile(r"切り出し（本人裁定[:：](?=[^）\n]*[^\s（）])(?:[^（）\n]|（[^（）\n]*）)*）・設計0巡・コード0巡から")
 RE_APPROVAL = re.compile(r"巡[ \t]*([0-9]+)[ \t]*の人間承認")
-RE_TOTAL_CAP = re.compile(r"総上限[:：][^0-9]*([0-9]+)")
+RE_TOTAL_CAP = re.compile(r"総上限(?:[:：][^0-9\n]*|[ \t]*)([0-9]+)")
 
 RE_TARGET = re.compile(r"^(pr|issue):([A-Za-z0-9_.\-]+)/([A-Za-z0-9_.\-]+)#([0-9]+)$")
 RE_NONE_TARGET = re.compile(r"^none:(.*)$", re.DOTALL)
@@ -270,8 +270,9 @@ def check_goal_cut(raw: str, mandatory_gate: str = "") -> GoalCutCheck:
 def parse_inherited_pr_numbers(body: str) -> list[int]:
     """継承行から前身 PR 番号を抽出する（順序保持・重複除去）。"""
     seen: list[int] = []
+    resets = {int(m.group(1)) for m in re.finditer(r"前身[^#\n]*PR[^#\n]*#([0-9]+)[ \t]*から" + RE_ADJUDICATED_SPLIT.pattern, body or "")}
     for m in RE_INHERIT.finditer(body or ""):
-        if re.match(r"[ \t]*から" + RE_ADJUDICATED_SPLIT.pattern, body[m.end():]):
+        if int(m.group(1)) in resets:
             continue
         n = int(m.group(1))
         if n not in seen:

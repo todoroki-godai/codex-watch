@@ -1626,3 +1626,33 @@ def test_review_regressions_at_dispatch(tmp_path, monkeypatch, body, expected_ro
     result = rg.run_gate("issue:o/r#2", "/tmp", tmp_path, "", "", fetch_body=fetch, goal_cut=VALID_GOAL_CUT)
     assert result["total_round"] == expected_round
     assert result["exit_code"] == expected_exit
+
+
+def test_cap_without_colon_and_limits():
+    assert rg.decide(3, "巡3の人間承認（総上限5）").status == "pass"
+    assert rg.decide(3, "（総上限5）").status == "blocked"
+    assert rg.decide(4, "巡4の人間承認（総上限5）").status == "blocked"
+
+
+def test_split_with_separate_predecessor_and_nested_parentheses():
+    split = "前身 PR #1 から切り出し（本人裁定: 別課題）・設計0巡・コード0巡から"
+    assert rg.parse_inherited_pr_numbers("前身: PR #1\n" + split) == []
+    assert rg.parse_inherited_pr_numbers("前身: PR #2\n" + split) == [2]
+    assert rg.parse_inherited_pr_numbers("前身: PR #1\n" + split.replace("別課題", "　")) == [1]
+
+
+def test_split_nested_parentheses_without_duplicate():
+    body = "前身 PR #1 から切り出し（本人裁定: 別課題（推奨））・設計0巡・コード0巡から"
+    assert rg.parse_inherited_pr_numbers(body) == []
+    assert rg.parse_inherited_pr_numbers(body.replace("別課題（推奨）", "　")) == [1]
+
+
+@pytest.mark.parametrize("decision", ["（）", "（ ）", "（　）", "（"])
+def test_empty_parenthesized_split_inherits(decision):
+    body = f"前身 PR #1 から切り出し（本人裁定: {decision}）・設計0巡・コード0巡から"
+    assert rg.parse_inherited_pr_numbers(body) == [1]
+
+
+def test_two_splits_do_not_consume_next_decision():
+    body = "前身 PR #1 から切り出し（本人裁定: ）・設計0巡・コード0巡から 前身 PR #3 から切り出し（本人裁定: y）・設計0巡・コード0巡から"
+    assert rg.parse_inherited_pr_numbers(body) == [1]
