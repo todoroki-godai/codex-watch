@@ -34,12 +34,19 @@ def conflicts(forbid, require, mutation_worktree=None):
     return found
 
 
+class Unverifiable(Exception):
+    """git を呼べず判定できない。弾かず、警告だけにする（誤検知で全部の依頼を止めない）。"""
+
+
 def _git(workdir, *args):
-    result = subprocess.run(['git', '-C', str(workdir), *args], text=True, capture_output=True)
+    try:
+        result = subprocess.run(['git', '-C', str(workdir), *args], text=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        raise Unverifiable
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def environment(workdir):
+def _environment(workdir):
     """(問題の一覧, 依頼文に入れる1行, 注意の一覧)。git の作業場所でなければ確認しない（空を返す）。"""
     top = _git(workdir, 'rev-parse', '--show-toplevel')
     if not top:
@@ -61,3 +68,11 @@ def environment(workdir):
     line = (f'頭が済ませた環境: 作業枝 {branch}・HEAD {head}・core.hooksPath={hooks or "未設定"}・commit の名義は設定済み。'
             'Codex は導入・型の生成・hooksPath や名義の変更をしない。')
     return problems, line, notes
+
+
+def environment(workdir):
+    """(問題の一覧, 依頼文に入れる1行, 注意の一覧)。git の作業場所でなければ・判定できなければ弾かない。"""
+    try:
+        return _environment(workdir)
+    except Unverifiable:
+        return [], '', ['git を呼べず環境を確認できませんでした（警告のみ・弾きません）。']

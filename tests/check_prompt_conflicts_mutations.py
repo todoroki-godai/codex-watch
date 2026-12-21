@@ -23,6 +23,7 @@ CASES = [
     ('M10 環境の問題を弾かず通す', 'bin/codex-prompt-header', "if found or problems:", "if found:"),
     ('M11 禁止の行を出さない', 'bin/codex-prompt-header', "lines.append('禁止: '", "lines.append('x: '"),
     ('M12 git でない作業場所でも環境を確認する', 'lib/prompt_conflicts.py', "    if not top:\n        return [], '', []", "    if not top:\n        return ['git ではありません'], '', []"),
+    ('M13 git を呼べないとき弾く', 'lib/prompt_conflicts.py', "        return [], '', ['git を呼べず", "        return ['git を呼べず'], '', ['git を呼べず"),
 ]
 
 

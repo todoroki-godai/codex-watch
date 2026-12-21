@@ -136,3 +136,10 @@ def test_positive_non_git_workdir_skips_environment(tmp_path):
 
 def test_positive_no_constraints_no_conflict():
     assert pc.conflicts([], []) == [] and pc.conflicts(['commit'], ['issue-record']) == []
+
+
+def test_positive_unverifiable_git_only_warns(repo, monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError('git を呼べない')
+    monkeypatch.setattr(pc.subprocess, 'run', broken)
+    assert pc.environment(repo) == ([], '', ['git を呼べず環境を確認できませんでした（警告のみ・弾きません）。'])
