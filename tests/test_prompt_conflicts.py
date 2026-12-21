@@ -145,3 +145,9 @@ def test_positive_unverifiable_git_only_warns(repo, monkeypatch):
         raise OSError('git を呼べない')
     monkeypatch.setattr(pc.subprocess, 'run', broken)
     assert pc.environment(repo) == ([], '', ['git を呼べず環境を確認できませんでした（警告のみ・弾きません）。'])
+
+
+def test_explicit_break_point_stays_a_stop_in_both_launch_texts():
+    text = (ROOT / 'bin/codex-impl').read_text()
+    assert text.count('依頼文が明示した区切り') == 3  # 初回の定型・再開の定型・設計レビュー行の定型
+    assert '依頼文が明示した区切り（「ここまでやったら止めて報告」）は守る。' in text

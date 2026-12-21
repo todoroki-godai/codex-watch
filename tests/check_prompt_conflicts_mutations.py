@@ -30,6 +30,7 @@ CASES = [
     ('M12 git でない作業場所でも環境を確認する', LIB, "    if not top:\n        return [], '', []", "    if not top:\n        return ['git ではありません'], '', []"),
     ('M13 git を呼べないとき弾く', LIB, "        return [], '', ['git を呼べず", "        return ['git を呼べず'], '', ['git を呼べず"),
     ('M14 読むだけの調査でも commit の準備を要求する', 'bin/codex-prompt-header', " and not is_research(args.size)", ""),
+    ('M15 明示した区切りを守る文を外す（:557）', 'bin/codex-impl', '依頼文が明示した区切り（「ここまでやったら止めて報告」）は守る。', ''),
 ]
 
 
