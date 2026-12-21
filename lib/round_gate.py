@@ -33,7 +33,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 RE_INHERIT = re.compile(r"前身[^#]*PR[^#]*#([0-9]+)")
-RE_ADJUDICATED_SPLIT = re.compile(r"切り出し（本人裁定[:：][^\n]*[^\s）][^\n]*）・設計0巡・コード0巡から")
+RE_ADJUDICATED_SPLIT = re.compile(r"切り出し（本人裁定[:：](?=[^）\n]*[^\s（）])(?:[^（）\n]|（[^（）\n]*）)*）・設計0巡・コード0巡から")
 RE_APPROVAL = re.compile(r"巡[ \t]*([0-9]+)[ \t]*の人間承認")
 RE_TOTAL_CAP = re.compile(r"総上限(?:[:：][^0-9\n]*|[ \t]*)([0-9]+)")
 
