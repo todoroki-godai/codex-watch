@@ -14,7 +14,7 @@ RESTART_REASON = f'直前の実装が見込み超過で停止しました。行�
 
 
 def is_research(volume):
-    return volume.startswith('なし') and not re.search(r'\d+\s*(?:ファイル|行)', volume)
+    return volume.startswith('なし') and not (re.search(r'\d+\s*ファイル', volume) and re.search(r'\d+\s*行', volume))
 
 
 def normalize_first(line):
