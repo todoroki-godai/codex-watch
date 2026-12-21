@@ -511,7 +511,7 @@ def test_estimate_stop_policy(launch, tmp_path, research):
     assert await_condition(lambda: 'continue_count=1' in (state / f'{resumed.stdout.strip()}.state').read_text())
     resume = json.loads((tmp_path / 'calls').read_text().splitlines()[1])[1][-1]
     for instruction in (captured.read_text(), resume):
-        assert '頭の判断が要るとき・外部の事情で進めないとき' in instruction
+        assert '外部の事情（認証・権限・通信）で進めないとき' in instruction and '「未完了」は使わない' in captured.read_text()
         assert ('停止: 見込み超過' in instruction) is not research
         assert ('見込みの2倍' in instruction) is research
     if research:
@@ -607,7 +607,7 @@ def test_resume_same_session_and_outer_pid(launch, tmp_path):
         assert first_args[first_args.index('service_tier="default"') - 1] == '-c'
         assert '試験・ログの長い出力' not in resume_args[-1]
         assert resume_args[-4:-1] == ['resume', '--', '00000000-0000-0000-0000-000000000123']
-        assert '目的を満たすまで続ける' in resume_args[-1]
+        assert '目的を満たすまで最後まで続ける' in resume_args[-1]
         assert (marks['launch_text'], marks['first_stop_kind']) == ('v2', 'その他')
     finally:
         (tmp_path / 'resume-release').touch()

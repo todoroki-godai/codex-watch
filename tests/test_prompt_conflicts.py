@@ -1,0 +1,138 @@
+"""依頼文の禁止と必須の両立検査・環境確認（lib/prompt_conflicts.py と bin/codex-prompt-header）の試験。
+
+codex・LLM・gh は呼ばない。git は一時リポジトリだけ。
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'lib'))
+import prompt_conflicts as pc  # noqa: E402
+
+BASE = ['--issue', '1', '--kind', '判断', '--source', 'なし', '--count', '1件（試験）', '--size', '2ファイル・30行',
+        '--minutes', '5', '--common', '新規', '--design', '対象外（試験）']
+
+
+def git(path, *args):
+    subprocess.run(['git', '-C', str(path), *args], check=True, capture_output=True,
+                   env={**os.environ, 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_SYSTEM': '/dev/null'})
+
+
+@pytest.fixture
+def repo(tmp_path):
+    path = tmp_path / 'repo'
+    path.mkdir()
+    git(path, 'init', '-q')
+    git(path, 'config', 'user.email', 'codex-test@example.invalid')
+    return path
+
+
+def header(repo, tmp_path, *options):
+    env = {**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(tmp_path),
+           'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_SYSTEM': '/dev/null'}
+    return subprocess.run([str(ROOT / 'bin/codex-prompt-header'), *BASE, '--workdir', str(repo), *options],
+                          cwd=tmp_path, env=env, text=True, capture_output=True)
+
+
+# --- 陰性試験: 弾く（①〜④）と、その理由に直し方が入ること
+def test_negative_commit_forbid_with_mutation(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'commit', '--require', 'mutation')
+    assert result.returncode == 2 and not result.stdout
+    assert 'commit 禁止' in result.stderr and '別の依頼に分けて' in result.stderr
+
+
+def test_negative_no_worktree_with_negative_test(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'negative-test')
+    assert result.returncode == 2 and not result.stdout and '--mutation-worktree' in result.stderr
+
+
+def test_negative_write_forbid_with_real_trial(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'write', '--require', 'real-trial')
+    assert result.returncode == 2 and not result.stdout and '排他ロック' in result.stderr
+
+
+def test_negative_hooks_path_missing(repo, tmp_path):
+    (repo / '.githooks').mkdir()
+    result = header(repo, tmp_path)
+    assert result.returncode == 2 and not result.stdout and 'core.hooksPath' in result.stderr
+
+
+def test_negative_email_missing(tmp_path):
+    bare = tmp_path / 'bare'
+    bare.mkdir()
+    git(bare, 'init', '-q')
+    result = header(bare, tmp_path)
+    assert result.returncode == 2 and 'user.email' in result.stderr
+
+
+def test_negative_issue_record_with_gh_forbid(repo, tmp_path):
+    result = header(repo, tmp_path, '--forbid', 'gh-write', '--require', 'issue-record')
+    assert result.returncode == 2 and not result.stdout
+
+
+# --- 回避: 宣言の形を変えても、準備の形だけ整えても通らない
+def test_evasion_duplicate_and_order(repo, tmp_path):
+    result = header(repo, tmp_path, '--require', 'mutation', '--forbid', 'install', '--forbid', 'commit', '--forbid', 'commit')
+    assert result.returncode == 2 and 'commit 禁止' in result.stderr
+
+
+def test_evasion_fake_mutation_worktree(repo, tmp_path):
+    fake = tmp_path / 'fake'
+    fake.mkdir()
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--require', 'mutation', '--mutation-worktree', str(fake))
+    assert result.returncode == 2 and '--mutation-worktree' in result.stderr
+
+
+def test_evasion_worktree_without_dependencies(repo, tmp_path):
+    bare = tmp_path / 'bare'
+    (bare / '.git').mkdir(parents=True)
+    result = header(repo, tmp_path, '--forbid', 'install', '--require', 'negative-test', '--mutation-worktree', str(bare))
+    assert result.returncode == 2 and '--mutation-worktree' in result.stderr
+
+
+def test_evasion_mutation_worktree_does_not_lift_commit(repo, tmp_path):
+    ready = tmp_path / 'ready'
+    (ready / 'node_modules').mkdir(parents=True)
+    (ready / '.git').mkdir()
+    result = header(repo, tmp_path, '--forbid', 'commit', '--require', 'mutation', '--mutation-worktree', str(ready))
+    assert result.returncode == 2 and 'commit 禁止' in result.stderr
+
+
+# --- 陽性対照: 両立する依頼は通り、行が出て、既存の受領判定も通る
+def test_positive_header_lines_and_gate(repo, tmp_path):
+    (repo / '.githooks').mkdir()
+    git(repo, 'config', 'core.hooksPath', '.githooks')
+    ready = tmp_path / 'ready'
+    (ready / 'node_modules').mkdir(parents=True)
+    (ready / '.git').mkdir()
+    result = header(repo, tmp_path, '--forbid', 'new-worktree', '--forbid', 'install', '--require', 'mutation',
+                    '--mutation-worktree', str(ready))
+    assert result.returncode == 0, result.stderr
+    assert '禁止: 作業場所を作らない・部品を導入しない' in result.stdout and '必須: 変異確認' in result.stdout
+    assert '頭が済ませた環境:' in result.stdout and 'core.hooksPath=.githooks' in result.stdout
+    prompt = tmp_path / 'prompt.md'
+    prompt.write_text(result.stdout)
+    gate = subprocess.run([sys.executable, str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex',
+                           '--file', str(prompt), '--workdir', str(repo)], capture_output=True, text=True)
+    assert gate.returncode == 0, gate.stderr
+
+
+def test_positive_absolute_hooks_path(repo, tmp_path):
+    (repo / '.githooks').mkdir()
+    git(repo, 'config', 'core.hooksPath', str(repo / '.githooks'))
+    assert header(repo, tmp_path).returncode == 0
+
+
+def test_positive_non_git_workdir_skips_environment(tmp_path):
+    plain = tmp_path / 'plain'
+    plain.mkdir()
+    result = header(plain, tmp_path)
+    assert result.returncode == 0 and '頭が済ませた環境' not in result.stdout
+
+
+def test_positive_no_constraints_no_conflict():
+    assert pc.conflicts([], []) == [] and pc.conflicts(['commit'], ['issue-record']) == []

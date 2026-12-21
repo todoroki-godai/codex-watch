@@ -1,0 +1,63 @@
+"""依頼文の禁止と必須の両立、頭が済ませた環境の確認（codex-prompt-header から呼ぶ）。
+
+自己申告の検査: 禁止・必須は頭がフラグで宣言した分だけ見る。宣言に出ない矛盾（設計書の中身と依頼の食い違い）は検出できない。
+"""
+import subprocess
+from pathlib import Path
+
+FORBID = {'commit': 'commit しない', 'write': '実環境・共有物へ書き込まない', 'new-worktree': '作業場所を作らない',
+          'install': '部品を導入しない', 'gh-write': 'gh へ書き込まない'}
+REQUIRE = {'mutation': '変異確認', 'negative-test': '陰性試験（試験を壊して赤を確かめる）',
+           'real-trial': '実環境に対する書き込みなしの試し', 'issue-record': '課題への記録'}
+MUTATION_NEEDS = ('mutation', 'negative-test')
+
+
+def conflicts(forbid, require, mutation_worktree=None):
+    """両立しない組を、理由と直し方つきの文で返す。空なら両立する。"""
+    forbid, require, found = set(forbid), set(require), []
+    need = [REQUIRE[name] for name in MUTATION_NEEDS if name in require]
+    if need and 'commit' in forbid:
+        found.append(f'{"・".join(need)}は、試す実装を commit 済みにして専用の作業場所で回す決め'
+                     '（~/.claude/refs/verify-checks-by-breaking.md）なので、commit 禁止と両立しません。'
+                     'commit 禁止を外すか、これらを頭が commit した後の別の依頼に分けてください。')
+    pool = Path(mutation_worktree) if mutation_worktree else None
+    ready = bool(pool and (pool / '.git').exists() and (pool / 'node_modules').exists())
+    for name in ('new-worktree', 'install'):
+        if need and name in forbid and not ready:
+            found.append(f'{"・".join(need)}は専用の作業場所と部品が要るのに「{FORBID[name]}」と書かれています。'
+                         '頭が用意した専用の作業場所（部品の導入済み）を --mutation-worktree で渡すか、禁止を外してください。')
+    if 'real-trial' in require and 'write' in forbid:
+        found.append('書き込みなしの試しでも fetch・排他ロックが共有の Git へ書くことがあります。'
+                     '「書き込まない」と両立しないので、試す範囲を決めて禁止の文を書き直してください。')
+    if 'issue-record' in require and 'gh-write' in forbid:
+        found.append('課題への記録は gh への書き込みです。「gh へ書き込まない」と両立しません。記録は頭が行うと依頼から外してください。')
+    return found
+
+
+def _git(workdir, *args):
+    result = subprocess.run(['git', '-C', str(workdir), *args], text=True, capture_output=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def environment(workdir):
+    """(問題の一覧, 依頼文に入れる1行, 注意の一覧)。git の作業場所でなければ確認しない（空を返す）。"""
+    top = _git(workdir, 'rev-parse', '--show-toplevel')
+    if not top:
+        return [], '', []
+    problems, notes = [], []
+    hooks = _git(workdir, 'config', 'core.hooksPath') or ''
+    if (Path(top) / '.githooks').is_dir() and Path(hooks).name != '.githooks':
+        problems.append('この作業場所は .githooks を持つのに core.hooksPath が .githooks ではありません（commit が検査に拒否されます）。'
+                        'scripts/local-verify/setup-hooks.sh などで頭が先に設定してください。')
+    email = _git(workdir, 'config', 'user.email') or ''
+    if not email:
+        problems.append('git の user.email が未設定です（commit できません）。頭が先に設定してください。')
+    account_file = Path(top) / '.claude' / 'codex-github-account'
+    account = account_file.read_text().strip() if account_file.is_file() else ''
+    if account and email and account not in email:
+        notes.append(f'user.email が宣言の名義（{account}）を含みません。名前の形だけの確認で、迂回できます。commit の拒否が出るなら先に直してください。')
+    branch = _git(workdir, 'rev-parse', '--abbrev-ref', 'HEAD') or '不明'
+    head = _git(workdir, 'rev-parse', '--short', 'HEAD') or '不明'
+    line = (f'頭が済ませた環境: 作業枝 {branch}・HEAD {head}・core.hooksPath={hooks or "未設定"}・commit の名義は設定済み。'
+            'Codex は導入・型の生成・hooksPath や名義の変更をしない。')
+    return problems, line, notes
