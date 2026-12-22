@@ -164,6 +164,19 @@ PATH_TOKEN = re.compile(r'[A-Za-z0-9_.~/@+\-*?\[\]{}]+')
 FILE_EXT = re.compile(r'(?:^|/)[^/.][^/]*\.(?:md|txt|jsonl?|py|sh|tsx?|m?js|html|csv|tsv|ya?ml|sql|pdf|xlsx?|zip|toml|log|png|jpe?g|webp)$')
 
 
+# commit 禁止なのに、いま変異確認をさせる依頼を見る。語で見るだけで、言い換えは通る。
+COMMIT_BAN = re.compile(r'commit\s*(?:は|を)?\s*(?:しない|せず|禁止)')
+MUTATION_DEMAND = re.compile(r'(?:変異確認|破壊確認)[^。\n]{0,40}(?:当て|適用|確かめ|実施|実行|回し|回す|報告)|緑のまま残った(?:もの|変異)|変異は試した後')
+NO_MUTATION_NOW = re.compile(r'変異確認を(?:し|行わ)ない|変異確認は(?:しない|不要|後)|^見込み量:.*設計書', re.M)
+NOT_A_DEMAND = re.compile(r'削ってはいけない|必須の関門|必須ゲート|一時(?:の場所|コピー|ディレクトリ)|隔離コピー|前回の止まり|次の依頼'
+                          r'|(?:変異|破壊確認)[^。]{0,20}(?:不要|後で|後回し)|(?:変異(?:確認)?|破壊確認)(?:は|を)?(?:今回は)?しない|(?:頭|依頼元|依頼者|CC)(?:が|側)[^。]{0,30}(?:変異|破壊確認)')
+
+
+def mutation_without_commit(body):
+    return bool(COMMIT_BAN.search(body) and not NO_MUTATION_NOW.search(body)
+                and any(MUTATION_DEMAND.search(line) and not NOT_A_DEMAND.search(line) for line in body.splitlines()))
+
+
 def referenced_paths(line):
     """Absolute, ~/ and ./ paths, trailing-slash directories and files with a known extension, from one line."""
     text, found = re.sub(r'\w+://\S+', ' ', line), []
@@ -187,13 +200,19 @@ def missing_paths(body, workdir):
             if not is_ref and not token.startswith(('/', '~/')):
                 continue
             path = Path(os.path.expanduser(token))
-            if not path.is_absolute():
-                if workdir is None:
-                    continue
-                path = Path(workdir) / path
-            if not path.exists():
+            if workdir is None and not path.is_absolute():
+                continue
+            if not (path if path.is_absolute() else Path(workdir) / path).exists():
                 (stop if is_ref else warn).append(token)
     return list(dict.fromkeys(stop)), [t for t in dict.fromkeys(warn) if t not in stop]
+
+
+def check_reference_paths(body, workdir):
+    try:
+        return missing_paths(body, workdir)
+    except Exception:
+        print('参照ファイルの存在確認ができませんでした（起動は止めません）。', file=sys.stderr)
+        return [], []
 
 
 def body_workdir(body):
@@ -203,21 +222,13 @@ def body_workdir(body):
     return path if path and path.is_dir() else None
 
 
-def check_text_conflicts(body):
-    try:
-        from prompt_conflicts import text_conflicts
-        return text_conflicts(body)
-    except Exception:
-        print('依頼文の条件の両立を確認できませんでした（起動は止めません）。', file=sys.stderr)
-        return []
-
-
-def check_reference_paths(body, workdir):
-    try:
-        return missing_paths(body, workdir)
-    except Exception:
-        print('参照ファイルの存在確認ができませんでした（起動は止めません）。', file=sys.stderr)
-        return [], []
+def reference_stop(body, workdir):
+    stop, warn = check_reference_paths(body, workdir)
+    if warn:
+        print('注意: 依頼文の次の道筋が存在しません（新しく作るファイルなら問題ありません）: ' + ' '.join(warn), file=sys.stderr)
+    if stop:
+        print('拒否: 「参照・見本・使う保存物」の行に書いた次の道筋が作業場所にありません。作業場所に置くか道筋を直してから出し直してください（まだ無いのが正しいファイルは、その行に書かず「作る:」の行に書く）:\n' + '\n'.join(stop), file=sys.stderr)
+    return bool(stop)
 
 
 def main():
@@ -329,6 +340,8 @@ def run(args, *, header=None):
 「なし」の本文は 巡[0-9]|指摘を反映 で検査します。語で見ているだけ・言い換えは通る。
 「レビュー」の依頼文は、出所・受領の行を含む本文全体に Should の語（大文字小文字を問わない）があれば止まります。件数（例: Should 0件）も書かず、本人が承認した中程度の指摘を直すときも語を使わずに書く。""", file=sys.stderr)
     return 2
+  if args.entrypoint == 'cc' and reference_stop(body, body_workdir(body)):
+    return 2
   if args.entrypoint == 'codex':
     reason = design_review_error(body, state_dir)
     if reason:
@@ -343,19 +356,13 @@ def run(args, *, header=None):
         if header is None and (len(trims) != 1 or not re.fullmatch(r'(削ったもの|削れるものなし)（\s*\S.*）', trims[0])):
             print('拒否: 削れるか: を行頭に1行、削ったもの（…）か削れるものなし（理由）で書いてください。根本の直しは削らず、削るのはその中身（余計な機構・先回りの対策・使われない分岐や試験）。書き忘れだけを捕まえる・自己申告で迂回できる。', file=sys.stderr)
             return 2
-    if header is None and not is_research(volume[0]):
-        found = check_text_conflicts(body)
-        if found:
-            print('拒否: 依頼文の条件が両立しません（語で見ているだけ・言い換えは通る）:\n- ' + '\n- '.join(found), file=sys.stderr)
-            return 2
-  workdir = args.workdir or (body_workdir(body) if args.entrypoint == 'cc' else None)
-  if args.entrypoint == 'cc' or workdir:
-      stop, warn = check_reference_paths(body, workdir)
-      if warn:
-          print('注意: 依頼文の次の道筋が存在しません（新しく作るファイルなら問題ありません）: ' + ' '.join(warn), file=sys.stderr)
-      if stop:
-          print('拒否: 「参照・見本・使う保存物」の行に書いた次の道筋が作業場所にありません。作業場所に置くか道筋を直してから出し直してください（まだ無いのが正しいファイルは、その行に書かず「作る:」の行に書く）:\n' + '\n'.join(stop), file=sys.stderr)
-          return 2
+    if header is None and not is_research(volume[0]) and mutation_without_commit(body):
+        print('拒否: 変異確認は、試す実装を commit 済みにして専用の作業場所で回す決め（~/.claude/refs/verify-checks-by-breaking.md）なので、'
+              'commit 禁止と両立しません。commit 禁止を外すか、変異確認は頭が commit した後の別の依頼に分けてください'
+              '（語で見ているだけ・言い換えは通る）。', file=sys.stderr)
+        return 2
+    if args.workdir and reference_stop(body, args.workdir):
+        return 2
   if header is None:
     print(f'receipt-gate v1 pass sha256={hashlib.sha256(prompt_bytes).hexdigest()}')
   return 0

@@ -188,7 +188,9 @@ def gate(tmp_path, text, entry='codex'):
     'commit はしない。\n## 検査の変異確認: 次を実際に当てて赤になることを確かめる',
     '代表3件の破壊確認を報告。commit しない。',
     'commit 禁止。緑のまま残ったものが1件でもあれば完了にしない。',
+    'commit はしない。緑のまま残った変異が1件でもあれば完了扱いにしない。',
     '変異は試した後に必ず戻す。\ncommit を禁止する。',
+    'commit はしない。変異確認を実施する。\n参照のみ: x-mutations.py',
 ])
 def test_negative_text_commit_ban_with_mutation(tmp_path, text):
     result = gate(tmp_path, text)
@@ -201,7 +203,8 @@ def test_negative_text_commit_ban_with_mutation(tmp_path, text):
     'commit はしない。変異確認は頭が後で行う。',
     'commit はしない。\n削ってはいけないもの: 変異確認',
     'commit はしない。変異確認は一時コピーで回す。',
-    'commit はしない。CASES を足す（変異確認）。python3 scripts/verification/x-mutations.py',
+    'commit はしない。変異確認の結果を参照する。',
+    'commit はしない。赤にならないなら緑のまま残ったとして報告する。',
 ])
 def test_positive_text_passes(tmp_path, text):
     result = gate(tmp_path, text)

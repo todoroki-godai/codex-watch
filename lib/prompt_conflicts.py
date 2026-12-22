@@ -2,7 +2,6 @@
 
 自己申告の検査: 禁止・必須は頭がフラグで宣言した分だけ見る。宣言に出ない矛盾（設計書の中身と依頼の食い違い）は検出できない。
 """
-import re
 import subprocess
 from pathlib import Path
 
@@ -33,22 +32,6 @@ def conflicts(forbid, require):
     if 'issue-record' in require and 'gh-write' in forbid:
         found.append('課題への記録は gh への書き込みです。「gh へ書き込まない」と両立しません。記録は頭が行うと依頼から外してください。')
     return found
-
-
-# 依頼文の本文から読む衝突（頭がフラグで宣言しない手書きの依頼向け）。語で見るだけで、言い換えは通る。
-COMMIT_BAN = re.compile(r'commit\s*(?:は|を)?\s*(?:しない|せず|禁止)')
-MUTATION_DEMAND = re.compile(r'変異確認|破壊確認|緑のまま残|変異は試した後')
-NO_MUTATION_NOW = re.compile(r'変異確認を(?:し|行わ)ない|変異確認は(?:しない|不要|後)|mutations?\.py|^見込み量:.*設計書', re.M)
-NOT_A_DEMAND = re.compile(r'削ってはいけない|必須の関門|必須ゲート|一時(?:の場所|コピー|ディレクトリ)|隔離コピー|前回の止まり|次の依頼'
-                          r'|(?:変異|破壊確認)[^。]{0,20}(?:しない|不要|後で|後回し)|(?:頭|依頼元|依頼者|CC)(?:が|側)[^。]{0,30}(?:変異|破壊確認)')
-
-
-def text_conflicts(body):
-    """commit 禁止なのに、いま変異確認をさせる依頼。理由の一覧（空なら通す）。"""
-    if (COMMIT_BAN.search(body) and not NO_MUTATION_NOW.search(body)
-            and any(MUTATION_DEMAND.search(line) and not NOT_A_DEMAND.search(line) for line in body.splitlines())):
-        return conflicts(['commit'], ['mutation'])
-    return []
 
 
 class Unverifiable(Exception):
