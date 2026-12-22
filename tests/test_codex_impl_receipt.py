@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 NEXT = '# shellcheck source=SCRIPTDIR/_codex_common.sh'
 REVIEW = ('直しの出所: レビュー巡1\n受領①累計: 起点abc・1件\n'
-          '受領②件数: M1=10件中1件・2026-11-09\n受領③7段: ㋑\n見込み量: 1ファイル・1行\n設計レビュー: 対象外（試験）\n共通部品: 新規\n')
+          '受領②件数: M1=10件中1件・2026-11-09\n受領③7段: ㋑\n見込み量: 1ファイル・1行\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n')
 
 
 @pytest.fixture
@@ -90,7 +90,7 @@ def test_negative(check, body):
 @pytest.mark.parametrize('body', ['直しの出所: なし\n', REVIEW,
                                   REVIEW.replace('\n', '\r\n')])
 def test_positive(check, body, tmp_path):
-    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n')
+    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n')
     assert r.returncode == 71 and [l for l in r.stderr.splitlines() if not l.startswith('注意:')] == ['NEXT_STAGE']
     assert not (tmp_path / 'home/.codex-watch').exists()
 
@@ -98,7 +98,7 @@ def test_positive(check, body, tmp_path):
 @pytest.mark.parametrize('fixture_id', [5, 7, 9])
 def test_real_B_positive(check, fixture_id, tmp_path):
     body = (ROOT / f'tests/fixtures/receipt/B-{fixture_id}.md').read_text()
-    r = check('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n' + body)
+    r = check('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n' + body)
     assert r.returncode == 71 and [l for l in r.stderr.splitlines() if not l.startswith('注意:')] == ['NEXT_STAGE']
     assert not (tmp_path / 'home/.codex-watch').exists()
 
@@ -141,7 +141,7 @@ def test_word_negative_and_private_log(check, tail, word, tmp_path):
 
 
 def test_only_body_after_source_is_scanned(check, tmp_path):
-    r = check('巡3 指摘を反映\n直しの出所: なし（巡3）\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n新規実装 [Must]\n')
+    r = check('巡3 指摘を反映\n直しの出所: なし（巡3）\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n新規実装 [Must]\n')
     assert r.returncode == 71
     assert not (tmp_path / 'home/.codex-watch/receipt-gate-stops.log').exists()
 
@@ -169,7 +169,7 @@ def test_review_should_stops_and_records(check, tmp_path, word, position):
 
 @pytest.mark.parametrize('body', [REVIEW + '[Must] only\n', '直しの出所: なし\n[Should]\n'])
 def test_should_gate_positive_controls(check, tmp_path, body):
-    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n')
+    r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n')
     assert r.returncode == 71 and [l for l in r.stderr.splitlines() if not l.startswith('注意:')] == ['NEXT_STAGE']
     assert not (tmp_path / 'home/.codex-watch').exists()
 
@@ -188,7 +188,7 @@ def test_should_gate_positive_controls(check, tmp_path, body):
 ])
 def test_should_gate_mutations(check, body, old, new, expected):
     for prompt in body if isinstance(body, tuple) else (body,):
-        prompt += '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n' if '見込み量:' not in prompt else ''
+        prompt += '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n' if '見込み量:' not in prompt else ''
         assert check(prompt).returncode == expected
         mutant = check(prompt, mutation=(old, new))
         assert mutant.returncode != expected
@@ -229,7 +229,7 @@ def test_independent_input_attacks(check, body):
      "print('MUTANT_BLANK', file=sys.stderr); reason = ''"),
 ])
 def test_mutations_hit_and_killed(check, body, old, new):
-    body += '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n' if '見込み量:' not in body else ''
+    body += '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n' if '見込み量:' not in body else ''
     baseline = check(body)
     assert baseline.returncode == 2
     mutant = check(body, mutation=(old, new))
@@ -348,7 +348,7 @@ def test_helper_failure_guidance(check, program):
     ('共通部品: なし（（））\n', False), ('共通部品: なし（ ）\n', False),
     ('共通部品: なし（()）\n', False), ('共通部品: なし（　（ ）　）\n', False)])
 def test_common_part_field(check, field, ok):
-    body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n' + field
+    body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n' + field + '削れるか: 削れるものなし（試験）\n'
     result = check(body)
     assert result.returncode == (71 if ok else 2)
     assert ('NEXT_STAGE' in result.stderr) == ok
@@ -372,6 +372,7 @@ def test_common_part_mutations(check, field, old, new):
     body = '直しの出所: なし\n見込み量: ' + ('なし（調査）' if research else '1ファイル・1行') + '\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n' + ('' if research else field)
     expected = 71 if research else 2
     assert check(body).returncode == expected
+    body += '' if research else '削れるか: 削れるものなし（試験）\n'  # 共通部品の変異だけを見るため、削れるかは満たす
     mutant = check(body, mutation=(old, new))
     assert 'MUTANT' in mutant.stderr and mutant.returncode == (2 if research else 71)
 
@@ -409,13 +410,13 @@ def test_common_part_order_mutation(check, missing):
     ('なし（　（ ）　）', "re.sub(r'[（）()\\s]', '', parts[0][3:-1])", "re.sub(r'[（）()]', '', parts[0][3:-1])"),
 ])
 def test_common_part_regression_mutations(check, field, old, new):
-    body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: ' + field
+    body = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: ' + field + '\n削れるか: 削れるものなし（試験）\n'
     mutant = check(body, mutation=(old, f"(print('MUTANT', file=sys.stderr) or {new})"))
     assert 'MUTANT' in mutant.stderr
     assert mutant.returncode == (2 if field == 'なし判定' else 71)
 
 
-PATH_BASE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n'
+PATH_BASE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n'
 IS_REF = "is_ref = bool(REF_LINE.match(line))"
 EXISTS = "if not (path if path.is_absolute() else Path(workdir) / path).exists():"
 RESOLVE = "Path(workdir) / path"
@@ -475,3 +476,32 @@ def test_reference_check_failure_passes_and_closed_variant_is_caught(check, docs
     assert text.count(BOOM[0]) == 1 and text.count(FAIL_CLOSED[0]) == 1
     closed = check(body, helper_program=text.replace(BOOM[0], BOOM[1]).replace(*FAIL_CLOSED))
     assert closed.returncode == 2
+
+
+TRIM_BASE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n'
+
+
+@pytest.mark.parametrize('field,ok', [
+    ('', False), ('削れるか: 削れるものなし\n', False), ('削れるか: 削れるものなし（ ）\n', False),
+    ('削れるか: 削ったもの（先回りの検査）\n', True), ('削れるか: 削れるものなし（根本の直し）\n', True),
+    ('削れるか: 削れるものなし（a）\n削れるか: 削れるものなし（a）\n', False), (' 削れるか: 削れるものなし（a）\n', False),
+    ('削れるか: 後で考える\n', False)])
+def test_trim_field(check, field, ok):
+    result = check(TRIM_BASE + field)
+    assert result.returncode == (71 if ok else 2)
+    if not ok:
+        assert '削れるか:' in result.stderr
+
+
+def test_trim_research_exempt(check):
+    assert check('直しの出所: なし\n見込み量: なし（調査）\n設計レビュー: 対象外（試験）\n').returncode == 71
+
+
+@pytest.mark.parametrize('old,new,bad', [
+    ("len(trims) != 1 or ", "", '削れるか: 削れるものなし（a）\n削れるか: 削れるものなし（a）\n'),
+    ("(削ったもの|削れるものなし)", "(削ったもの|削れるものなし|後で)", '削れるか: 後で（a）\n'),
+    ("（\\s*\\S.*）", "（.*）", '削れるか: 削れるものなし（ ）\n'),
+])
+def test_trim_mutations(check, old, new, bad):
+    assert check(TRIM_BASE + bad).returncode == 2
+    assert check(TRIM_BASE + bad, mutation=(old, new)).returncode == 71

@@ -130,7 +130,7 @@ def entry(sandbox):  # noqa: F811
     cli.chmod(0o755)
     prompt = tmp / "prompt"
     prompt.write_text("直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n"
-                      "設計レビュー: 対象外（試験）\n共通部品: 新規\n見込み: 1分\n")
+                      "設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n見込み: 1分\n")
     calls = tmp / "calls"
     env.update(CODEX_SUMMARY="#0", CODEX_IMPL_ALLOW_MAIN="1", CODEX_IMPL_NO_BROWSER="1",
                CODEX_IMPL_ALLOW_MISSING_NODE_MODULES="1", CODEX_IMPL_MODEL="gpt-6.2-sol", CODEX_SOL_REASON="設計:試験", CODEX_MODEL_REASON="試験の判断",

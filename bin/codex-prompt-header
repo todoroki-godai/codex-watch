@@ -22,7 +22,7 @@ def main():
     parser.add_argument('--issue', type=int, required=True)
     parser.add_argument('--kind', choices=('機械', '判断'), required=True)
     parser.add_argument('--minutes', type=int, required=True)
-    for name in ('source', 'count', 'size', 'common', 'design'):
+    for name in ('source', 'count', 'size', 'common', 'trim', 'design'):
         parser.add_argument(f'--{name}', type=single_line, required=True)
     for name in ('review-run', 'cumulative', 'must', 'ladder'):
         parser.add_argument(f'--{name}', type=single_line)
@@ -71,7 +71,7 @@ def main():
         lines.append('必須: ' + '・'.join(REQUIRE[name] for name in args.require))
     if env_line:
         lines.append(env_line)
-    lines.extend((f'共通部品: {args.common}', f'見込み: {args.minutes}分', f'課題: #{args.issue}'))
+    lines.extend((f'共通部品: {args.common}', f'削れるか: {args.trim}', f'見込み: {args.minutes}分', f'課題: #{args.issue}'))
     header = '\n'.join(lines) + '\n'
     status = run(argparse.Namespace(entrypoint='codex', workdir=args.workdir), header=header)
     if status == 0:
