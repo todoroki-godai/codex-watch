@@ -19,7 +19,6 @@
 # 使い方:
 #   codex-impl <worktree絶対パス> <プロンプトファイル> [ラベル]
 #   codex-impl --continue <止まった run id> <プロンプトファイル> [ラベル]
-#   codex-impl --check <worktree絶対パス> <プロンプトファイル>   依頼を出す前の確認だけ回す（起動しない。問題があれば非0）
 #   同じ課題・作業場所の停止／未完了 run が24時間以内にあれば、--continue で続ける（モデル変更時も同じ）。
 #   この版より前に停止した run は会話 ID が記録されていないため続けられません。
 # 出力:
@@ -36,8 +35,6 @@ unset CODEX_ASTRA_REASON CODEX_MODEL_REASON CODEX_SOL_REASON
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${CODEX_WATCH_DIR:-$HOME/.codex-watch}"
-CHECK_ONLY=''
-if [[ "${1:-}" == --check ]]; then CHECK_ONLY=1; shift; fi
 CONTINUED_FROM='' CONTINUE_SESSION=''
 if [[ "${1:-}" == --continue ]]; then
   CONTINUED_FROM="${2:?元の run id を指定してください}"
@@ -232,9 +229,6 @@ if [[ "${CODEX_IMPL_ALLOW_MISSING_NODE_MODULES:-0}" != "1" ]]; then
     exit 4
   fi
 fi
-
-# --check: ここまでの確認（依頼文の行・参照パス・作業場所・部品の導入）を通ったら、起動せずに終える。
-if [[ -n "$CHECK_ONLY" ]]; then echo '確認: 起動前の確認を通りました（起動していません）'; exit 0; fi
 
 # モデルの明示を検査する。
 MODEL_PREFLIGHT="$(CODEX_ASTRA_REASON="$ASTRA_REASON_INPUT" CODEX_MODEL_REASON="$MODEL_REASON_INPUT" CODEX_SOL_REASON="$SOL_REASON_INPUT" python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/codex_dispatch_model.py" \
