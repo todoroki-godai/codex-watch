@@ -159,6 +159,46 @@ def design_review_error(body, state_dir):
         return '設計レビュー: 報告の1行目が「実装着手可」ではありません。'
     return ''
 
+REF_LINE = re.compile(r'^[\s>*+\-・]*(?:\d+[.)]\s*)?[「『\[【(（`]?(?:参照資料|参照|参考|見本|使う保存物)[^:：\n]{0,12}[:：]')
+PATH_TOKEN = re.compile(r'[A-Za-z0-9_.~/@+\-*?\[\]{}]+')
+FILE_EXT = re.compile(r'(?:^|/)[^/.][^/]*\.(?:md|txt|jsonl?|py|sh|tsx?|m?js|html|csv|tsv|ya?ml|sql|pdf|xlsx?|zip|toml|log|png|jpe?g|webp)$')
+
+
+def referenced_paths(line):
+    """Absolute, ~/ and ./ paths, trailing-slash directories and files with a known extension, from one line."""
+    text, found = re.sub(r'\w+://\S+', ' ', line), []
+    for m in PATH_TOKEN.finditer(text):
+        token = m.group().rstrip('.')
+        next_to_text = [c for c in (text[m.start() - 1:m.start()] if m.start() else '', text[m.end():m.end() + 1])
+                        if c.isalnum() and not c.isascii()]
+        if next_to_text or any(c in token for c in '*?[]{}') or not re.search(r'[A-Za-z0-9]', token):
+            continue  # 日本語に接した断片・glob・英数字なしは、どこからが道筋か決められないので見ない
+        if token.startswith(('/', '~/', './', '../')) or token.endswith('/') or FILE_EXT.search(token):
+            found.append(token)
+    return found
+
+
+def missing_paths(body, workdir):
+    """(paths missing on 参照/見本/使う保存物 lines = stop, other missing absolute paths = warn only)."""
+    stop, warn = [], []
+    for line in body.splitlines():
+        is_ref = bool(REF_LINE.match(line))
+        for token in referenced_paths(line):
+            if not is_ref and not token.startswith(('/', '~/')):
+                continue
+            path = Path(os.path.expanduser(token))
+            if not (path if path.is_absolute() else Path(workdir) / path).exists():
+                (stop if is_ref else warn).append(token)
+    return list(dict.fromkeys(stop)), [t for t in dict.fromkeys(warn) if t not in stop]
+
+
+def check_reference_paths(body, workdir):
+    try:
+        return missing_paths(body, workdir)
+    except Exception:
+        print('参照ファイルの存在確認ができませんでした（起動は止めません）。', file=sys.stderr)
+        return [], []
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -278,6 +318,13 @@ def run(args, *, header=None):
         parts = [line[len('共通部品:'):].strip() for line in body.splitlines() if line.startswith('共通部品:')]
         if len(parts) != 1 or not parts[0] or (parts[0] == 'なし' or re.fullmatch(r'なし（.*）', parts[0]) and not re.sub(r'[（）()\s]', '', parts[0][3:-1])):
             print('拒否: 共通部品: を行頭に1行、既存の名前・新規・なし（理由）のいずれかで書いてください。', file=sys.stderr)
+            return 2
+    if args.workdir:
+        stop, warn = check_reference_paths(body, args.workdir)
+        if warn:
+            print('注意: 依頼文の次の道筋が存在しません（新しく作るファイルなら問題ありません）: ' + ' '.join(warn), file=sys.stderr)
+        if stop:
+            print('拒否: 「参照・見本・使う保存物」の行に書いた次の道筋が作業場所にありません。作業場所に置くか道筋を直してから出し直してください（まだ無いのが正しいファイルは、その行に書かず「作る:」の行に書く）:\n' + '\n'.join(stop), file=sys.stderr)
             return 2
   if header is None:
     print(f'receipt-gate v1 pass sha256={hashlib.sha256(prompt_bytes).hexdigest()}')

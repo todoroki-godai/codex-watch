@@ -91,7 +91,7 @@ def test_negative(check, body):
                                   REVIEW.replace('\n', '\r\n')])
 def test_positive(check, body, tmp_path):
     r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n')
-    assert r.returncode == 71 and r.stderr.strip() == 'NEXT_STAGE'
+    assert r.returncode == 71 and [l for l in r.stderr.splitlines() if not l.startswith('注意:')] == ['NEXT_STAGE']
     assert not (tmp_path / 'home/.codex-watch').exists()
 
 
@@ -99,7 +99,7 @@ def test_positive(check, body, tmp_path):
 def test_real_B_positive(check, fixture_id, tmp_path):
     body = (ROOT / f'tests/fixtures/receipt/B-{fixture_id}.md').read_text()
     r = check('直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n' + body)
-    assert r.returncode == 71 and r.stderr.strip() == 'NEXT_STAGE'
+    assert r.returncode == 71 and [l for l in r.stderr.splitlines() if not l.startswith('注意:')] == ['NEXT_STAGE']
     assert not (tmp_path / 'home/.codex-watch').exists()
 
 
@@ -170,7 +170,7 @@ def test_review_should_stops_and_records(check, tmp_path, word, position):
 @pytest.mark.parametrize('body', [REVIEW + '[Must] only\n', '直しの出所: なし\n[Should]\n'])
 def test_should_gate_positive_controls(check, tmp_path, body):
     r = check(body if '見込み量:' in body else body + '\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n')
-    assert r.returncode == 71 and r.stderr.strip() == 'NEXT_STAGE'
+    assert r.returncode == 71 and [l for l in r.stderr.splitlines() if not l.startswith('注意:')] == ['NEXT_STAGE']
     assert not (tmp_path / 'home/.codex-watch').exists()
 
 
@@ -413,3 +413,65 @@ def test_common_part_regression_mutations(check, field, old, new):
     mutant = check(body, mutation=(old, f"(print('MUTANT', file=sys.stderr) or {new})"))
     assert 'MUTANT' in mutant.stderr
     assert mutant.returncode == (2 if field == 'なし判定' else 71)
+
+
+PATH_BASE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n'
+IS_REF = "is_ref = bool(REF_LINE.match(line))"
+EXISTS = "if not (path if path.is_absolute() else Path(workdir) / path).exists():"
+RESOLVE = "Path(workdir) / path"
+BOOM = ("        return missing_paths(body, workdir)", "        raise RuntimeError('boom')")
+FAIL_CLOSED = ("        return [], []\n\n", "        return ['x'], []\n\n")
+
+
+@pytest.fixture
+def docs(tmp_path):
+    (tmp_path / 'docs').mkdir()
+    (tmp_path / 'docs/d.md').write_text('x')
+    return tmp_path
+
+
+@pytest.mark.parametrize('line', [
+    '参照: {t}/docs/d.md', '見本: docs/d.md', '使う保存物: docs/d.md:12-30', '使う保存物: 保存物なし（見た場所）',
+    '参照: https://example.com/a/b.md', '参照: docs/*.md', '参照: 既存/新規', '参照: 日本語/none.md', '参照: 設計書docs/none.md', '参照: .md と rev.15',
+    '作る: {t}/new/file.py', '本文に {t}/new/file.py と書いただけ',
+])
+def test_reference_paths_positive(check, docs, line):
+    r = check(PATH_BASE + line.format(t=docs) + '\n')
+    assert r.returncode == 71 and 'NEXT_STAGE' in r.stderr
+    assert ('注意' in r.stderr) == ('new/file.py' in line)
+
+
+@pytest.mark.parametrize('line,missing', [
+    ('参照: {t}/no/a.md', '/no/a.md'), ('見本: docs/none.md', 'docs/none.md'), ('使う保存物: ~/no-such-dir-xyz/a.json', '~/no-such-dir-xyz/a.json'),
+    ('参照: `docs/none.md`', 'docs/none.md'), ('参照: 「docs/none.md」', 'docs/none.md'), ('  参照: docs/none.md', 'docs/none.md'),
+    ('- **見本**: docs/none.md:12', 'docs/none.md'), ('参照：docs/none.md', 'docs/none.md'), ('参照: none.md', 'none.md'), ('参照: docs/none-dir/', 'docs/none-dir/'), ('参考: docs/none.md', 'docs/none.md'), ('1. 参照ファイル: docs/none.md。', 'docs/none.md'),
+])
+def test_reference_paths_negative_and_evasions(check, docs, line, missing):
+    r = check(PATH_BASE + line.format(t=docs) + '\n')
+    assert r.returncode == 2 and 'NEXT_STAGE' not in r.stderr and missing in r.stderr
+
+
+@pytest.mark.parametrize('old,new,body,code', [
+    (EXISTS, 'if False:', '参照: docs/none.md\n', 71),
+    (IS_REF, 'is_ref = False', '参照: docs/none.md\n', 71),
+    (RESOLVE, 'path', '参照: docs/d.md\n', 2),
+    ('or FILE_EXT.search(token)', 'or False', '参照: none.md\n', 71),
+    ('if next_to_text or', 'if False or', '参照: 日本語/none.md\n', 2),
+    ('参照資料|参照|参考|', '参照資料|参照|', '参考: docs/none.md\n', 71),
+    ('or token.endswith(\'/\') or', 'or', '参照: docs/none-dir/\n', 71),
+])
+def test_reference_paths_mutations(check, docs, old, new, body, code):
+    base = check(PATH_BASE + body)
+    assert base.returncode == (2 if code == 71 else 71)
+    mutant = check(PATH_BASE + body, mutation=(old, new))
+    assert mutant.returncode == code
+
+
+def test_reference_check_failure_passes_and_closed_variant_is_caught(check, docs):
+    body = PATH_BASE + '参照: docs/none.md\n'
+    r = check(body, mutation=BOOM)
+    assert r.returncode == 71 and '確認ができませんでした' in r.stderr
+    text = (ROOT / 'lib/receipt_gate.py').read_text()
+    assert text.count(BOOM[0]) == 1 and text.count(FAIL_CLOSED[0]) == 1
+    closed = check(body, helper_program=text.replace(BOOM[0], BOOM[1]).replace(*FAIL_CLOSED))
+    assert closed.returncode == 2
