@@ -164,19 +164,6 @@ PATH_TOKEN = re.compile(r'[A-Za-z0-9_.~/@+\-*?\[\]{}]+')
 FILE_EXT = re.compile(r'(?:^|/)[^/.][^/]*\.(?:md|txt|jsonl?|py|sh|tsx?|m?js|html|csv|tsv|ya?ml|sql|pdf|xlsx?|zip|toml|log|png|jpe?g|webp)$')
 
 
-# commit 禁止なのに、いま変異確認をさせる依頼を見る。語で見るだけで、言い換えは通る。
-COMMIT_BAN = re.compile(r'commit\s*(?:は|を)?\s*(?:しない|せず|禁止)')
-MUTATION_DEMAND = re.compile(r'(?:変異確認|破壊確認)(?!の(?:結果|記録))[^。\n]{0,40}(?:当て|適用|確かめ|実施|実行|回し|回す)|(?:変異確認|破壊確認)を報告|緑のまま残った(?:もの|変異)|変異は試した後')
-NO_MUTATION_NOW = re.compile(r'変異確認を(?:し|行わ)ない|変異確認は(?:しない|不要|後)|^見込み量:.*設計書', re.M)
-NOT_A_DEMAND = re.compile(r'削ってはいけない|必須の関門|必須ゲート|一時(?:の場所|コピー|ディレクトリ)|隔離コピー|前回の止まり|次の依頼'
-                          r'|(?:変異|破壊確認)[^。]{0,20}(?:不要|後で|後回し)|(?:変異(?:確認)?|破壊確認)(?:は|を)?(?:今回は)?しない|(?:頭|依頼元|依頼者|CC)(?:が|側)[^。]{0,30}(?:変異|破壊確認)')
-
-
-def mutation_without_commit(body):
-    return bool(COMMIT_BAN.search(body) and not NO_MUTATION_NOW.search(body)
-                and any(MUTATION_DEMAND.search(line) and not NOT_A_DEMAND.search(line) for line in body.splitlines()))
-
-
 def referenced_paths(line):
     """Absolute, ~/ and ./ paths, trailing-slash directories and files with a known extension, from one line."""
     text, found = re.sub(r'\w+://\S+', ' ', line), []
@@ -356,11 +343,6 @@ def run(args, *, header=None):
         if header is None and (len(trims) != 1 or not re.fullmatch(r'(削ったもの|削れるものなし)（\s*\S.*）', trims[0])):
             print('拒否: 削れるか: を行頭に1行、削ったもの（…）か削れるものなし（理由）で書いてください。根本の直しは削らず、削るのはその中身（余計な機構・先回りの対策・使われない分岐や試験）。書き忘れだけを捕まえる・自己申告で迂回できる。', file=sys.stderr)
             return 2
-    if header is None and not is_research(volume[0]) and mutation_without_commit(body):
-        print('拒否: 変異確認は、試す実装を commit 済みにして専用の作業場所で回す決め（~/.claude/refs/verify-checks-by-breaking.md）なので、'
-              'commit 禁止と両立しません。commit 禁止を外すか、変異確認は頭が commit した後の別の依頼に分けてください'
-              '（語で見ているだけ・言い換えは通る）。', file=sys.stderr)
-        return 2
     if args.workdir and reference_stop(body, args.workdir):
         return 2
   if header is None:
