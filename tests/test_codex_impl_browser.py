@@ -16,7 +16,7 @@ from test_codex_dispatch_model import COMMIT_LINE, DECISION_LINE, DESIGN_LINE, G
 
 ROOT = Path(os.environ.get('CODEX_BROWSER_TEST_ROOT', Path(__file__).resolve().parents[1]))
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates/browser-cdp.md'
-SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n'
+SOURCE = '直しの出所: なし\n見込み量: 1ファイル・1行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n'
 HASH_SUFFIX = ('\n同じかの確かめ（作った結果・写し・反映先が元と一致するか）は、両側を同じ並び・同じ形で要約したハッシュと件数の一致で済ませ、全件を読んで1件ずつ照合しない。ずれたときだけ中身を開いて差を探す。\n').encode()
 OVERRUN_SUFFIX = '\n見込み量の超過で止まるときは、報告の1行目を `停止: 見込み超過` とだけ書く。既存の試験の期待値を今回の変更に合わせて直す分は見込み量に数えず、直した試験のファイル数と行数を報告に書く（新しく足す試験は数える）\n'.encode()
 BROWSER = r'''
@@ -526,7 +526,7 @@ def test_estimate_stop_policy(launch, tmp_path, research):
 def test_prompt_header(tmp_path, review, size):
     options = ['--issue', '3406', '--kind', '判断', '--source', 'レビュー巡1' if review else 'なし',
                '--count', '1件（試験）', '--size', size, '--minutes', '10',
-               '--common', '新規', '--design', '対象外（試験）']
+               '--common', '新規', '--trim', '削れるものなし（試験）', '--design', '対象外（試験）']
     if review:
         options += ['--review-run', 'review-abc', '--cumulative', '1ファイル・1行',
                     '--must', '1件（試験）', '--ladder', '㋑']
@@ -540,6 +540,13 @@ def test_prompt_header(tmp_path, review, size):
     if review:
         assert 'review-abc' in header.stdout
     prompt = tmp_path / 'prompt.md'
+    bare = [term for term in command if term not in ('--trim', '削れるものなし（試験）')]
+    omitted = subprocess.run(bare, cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert omitted.returncode == 0 and '削れるか:' not in omitted.stdout, omitted.stderr
+    prompt.write_text(omitted.stdout)
+    launched = subprocess.run(['python3', str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex', '--file', str(prompt),
+                               '--workdir', str(tmp_path)], env=env, text=True, capture_output=True)
+    assert (launched.returncode == 0) is size.startswith('なし') and ('削れるか:' in launched.stderr) is not size.startswith('なし')
     prompt.write_text(header.stdout)
     gate = ['python3', str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex',
             '--file', str(prompt), '--workdir', str(tmp_path)]
@@ -703,7 +710,7 @@ def test_mixed_estimate_rejected(launch, tmp_path, size):
     assert result.returncode == 2 and '見込み量:' in result.stderr
     command = [str(ROOT / 'bin/codex-prompt-header'), '--issue', '1', '--kind', '判断',
                '--source', 'なし', '--count', '1件', '--size', size, '--minutes', '1',
-               '--common', '新規', '--design', '対象外（試験）']
+               '--common', '新規', '--trim', '削れるものなし（試験）', '--design', '対象外（試験）']
     result = subprocess.run(command, cwd=tmp_path, text=True, capture_output=True,
                             env={**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(tmp_path)})
     assert result.returncode == 2 and not result.stdout and '見込み量:' in result.stderr

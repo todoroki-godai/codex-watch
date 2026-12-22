@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'lib'))
 import prompt_conflicts as pc  # noqa: E402
 
 BASE = ['--issue', '1', '--kind', '判断', '--source', 'なし', '--count', '1件（試験）', '--size', '2ファイル・30行',
-        '--minutes', '5', '--common', '新規', '--design', '対象外（試験）']
+        '--minutes', '5', '--common', '新規', '--trim', '削れるものなし（試験）', '--design', '対象外（試験）']
 
 
 def git(path, *args):

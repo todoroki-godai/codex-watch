@@ -7,13 +7,13 @@ import sys
 import pytest
 
 HELPER = Path(__file__).resolve().parents[1] / 'lib/receipt_gate.py'
-REVIEW = '直しの出所: レビュー\n受領①累計: 1\n受領②件数: 0\n受領③7段: ㋑\n見込み量: 1ファイル・1行\n共通部品: 新規\n'
+REVIEW = '直しの出所: レビュー\n受領①累計: 1\n受領②件数: 0\n受領③7段: ㋑\n見込み量: 1ファイル・1行\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n'
 
 
 def run(tmp_path, body, entry='cc', *, design='設計レビュー: 対象外（試験）\n', workdir=None):
     raw = body.encode() if isinstance(body, str) else body
     if entry == 'codex' and '見込み量:'.encode() in raw and '共通部品:'.encode() not in raw:
-        raw += '\n共通部品: 新規\n'.encode()
+        raw += '\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n'.encode()
     if entry == 'codex':
         raw = design.encode() + raw
     args = [sys.executable, str(HELPER), '--entrypoint', entry]
@@ -76,7 +76,7 @@ def test_volume_pass(tmp_path, entry, volume):
     'いま起きている件数: 3件中0件', 'いま起きている件数: 3件中０件',
     ' いま起きている件数: 1件', 'いま起きている件数：1件'])
 def test_count_reject(tmp_path, count):
-    result = run(tmp_path, '直しの出所: なし\n見込み量: 1ファイル・1行\n共通部品: 新規\n' + count, 'codex')
+    result = run(tmp_path, '直しの出所: なし\n見込み量: 1ファイル・1行\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n' + count, 'codex')
     assert result.returncode == 2 and 'いま起きている件数:' in result.stderr.decode()
 
 
