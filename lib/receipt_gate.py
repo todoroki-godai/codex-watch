@@ -320,7 +320,7 @@ def run(args, *, header=None):
             print('拒否: 共通部品: を行頭に1行、既存の名前・新規・なし（理由）のいずれかで書いてください。', file=sys.stderr)
             return 2
         trims = [line[len('削れるか:'):].strip() for line in body.splitlines() if line.startswith('削れるか:')]
-        if len(trims) != 1 or not re.fullmatch(r'(削ったもの|削れるものなし)（\s*\S.*）', trims[0]):
+        if header is None and (len(trims) != 1 or not re.fullmatch(r'(削ったもの|削れるものなし)（\s*\S.*）', trims[0])):
             print('拒否: 削れるか: を行頭に1行、削ったもの（…）か削れるものなし（理由）で書いてください。根本の直しは削らず、削るのはその中身（余計な機構・先回りの対策・使われない分岐や試験）。書き忘れだけを捕まえる・自己申告で迂回できる。', file=sys.stderr)
             return 2
     if args.workdir:

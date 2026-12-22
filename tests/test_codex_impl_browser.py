@@ -540,6 +540,13 @@ def test_prompt_header(tmp_path, review, size):
     if review:
         assert 'review-abc' in header.stdout
     prompt = tmp_path / 'prompt.md'
+    bare = [term for term in command if term not in ('--trim', '削れるものなし（試験）')]
+    omitted = subprocess.run(bare, cwd=tmp_path, env=env, text=True, capture_output=True)
+    assert omitted.returncode == 0 and '削れるか:' not in omitted.stdout, omitted.stderr
+    prompt.write_text(omitted.stdout)
+    launched = subprocess.run(['python3', str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex', '--file', str(prompt),
+                               '--workdir', str(tmp_path)], env=env, text=True, capture_output=True)
+    assert (launched.returncode == 0) is size.startswith('なし') and ('削れるか:' in launched.stderr) is not size.startswith('なし')
     prompt.write_text(header.stdout)
     gate = ['python3', str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', 'codex',
             '--file', str(prompt), '--workdir', str(tmp_path)]
