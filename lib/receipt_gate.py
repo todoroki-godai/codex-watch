@@ -187,9 +187,29 @@ def missing_paths(body, workdir):
             if not is_ref and not token.startswith(('/', '~/')):
                 continue
             path = Path(os.path.expanduser(token))
-            if not (path if path.is_absolute() else Path(workdir) / path).exists():
+            if not path.is_absolute():
+                if workdir is None:
+                    continue
+                path = Path(workdir) / path
+            if not path.exists():
                 (stop if is_ref else warn).append(token)
     return list(dict.fromkeys(stop)), [t for t in dict.fromkeys(warn) if t not in stop]
+
+
+def body_workdir(body):
+    """CC の依頼には起動引数の作業場所が無いので、「作業場所:」の行の絶対パスを使う。無ければ None。"""
+    m = re.search(r'^[\s*\-・]*作業場所[^:：\n]{0,8}[:：][ \t`]*((?:~/|/)[A-Za-z0-9_.@/\-]+)', body, re.M)
+    path = Path(os.path.expanduser(m.group(1).rstrip('.'))) if m else None
+    return path if path and path.is_dir() else None
+
+
+def check_text_conflicts(body):
+    try:
+        from prompt_conflicts import text_conflicts
+        return text_conflicts(body)
+    except Exception:
+        print('依頼文の条件の両立を確認できませんでした（起動は止めません）。', file=sys.stderr)
+        return []
 
 
 def check_reference_paths(body, workdir):
@@ -323,13 +343,19 @@ def run(args, *, header=None):
         if header is None and (len(trims) != 1 or not re.fullmatch(r'(削ったもの|削れるものなし)（\s*\S.*）', trims[0])):
             print('拒否: 削れるか: を行頭に1行、削ったもの（…）か削れるものなし（理由）で書いてください。根本の直しは削らず、削るのはその中身（余計な機構・先回りの対策・使われない分岐や試験）。書き忘れだけを捕まえる・自己申告で迂回できる。', file=sys.stderr)
             return 2
-    if args.workdir:
-        stop, warn = check_reference_paths(body, args.workdir)
-        if warn:
-            print('注意: 依頼文の次の道筋が存在しません（新しく作るファイルなら問題ありません）: ' + ' '.join(warn), file=sys.stderr)
-        if stop:
-            print('拒否: 「参照・見本・使う保存物」の行に書いた次の道筋が作業場所にありません。作業場所に置くか道筋を直してから出し直してください（まだ無いのが正しいファイルは、その行に書かず「作る:」の行に書く）:\n' + '\n'.join(stop), file=sys.stderr)
+    if header is None and not is_research(volume[0]):
+        found = check_text_conflicts(body)
+        if found:
+            print('拒否: 依頼文の条件が両立しません（語で見ているだけ・言い換えは通る）:\n- ' + '\n- '.join(found), file=sys.stderr)
             return 2
+  workdir = args.workdir or (body_workdir(body) if args.entrypoint == 'cc' else None)
+  if args.entrypoint == 'cc' or workdir:
+      stop, warn = check_reference_paths(body, workdir)
+      if warn:
+          print('注意: 依頼文の次の道筋が存在しません（新しく作るファイルなら問題ありません）: ' + ' '.join(warn), file=sys.stderr)
+      if stop:
+          print('拒否: 「参照・見本・使う保存物」の行に書いた次の道筋が作業場所にありません。作業場所に置くか道筋を直してから出し直してください（まだ無いのが正しいファイルは、その行に書かず「作る:」の行に書く）:\n' + '\n'.join(stop), file=sys.stderr)
+          return 2
   if header is None:
     print(f'receipt-gate v1 pass sha256={hashlib.sha256(prompt_bytes).hexdigest()}')
   return 0

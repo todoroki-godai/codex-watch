@@ -172,3 +172,48 @@ def test_explicit_break_point_stays_a_stop_in_both_launch_texts():
     text = (ROOT / 'bin/codex-impl').read_text()
     assert text.count('依頼文が明示した区切り') == 3  # 初回の定型・再開の定型・設計レビュー行の定型
     assert '依頼文が明示した区切り（「ここまでやったら止めて報告」）は守る。' in text
+
+
+# --- 手書きの依頼文の本文から読む衝突と、CC の依頼の参照ファイル（#123）。起動口の受領判定を通して確かめる
+def gate(tmp_path, text, entry='codex'):
+    body = f'直しの出所: なし\n見込み量: 1ファイル・10行\nいま起きている件数: 1件\n設計レビュー: 対象外（試験）\n共通部品: 新規\n削れるか: 削れるものなし（試験）\n{text}\n'
+    (tmp_path / 'p.md').write_text(body)
+    source = ['--file', str(tmp_path / 'p.md'), '--workdir', str(tmp_path)] if entry == 'codex' else ['--stdin']
+    return subprocess.run([sys.executable, str(ROOT / 'lib/receipt_gate.py'), '--entrypoint', entry, *source],
+                          input=body if entry == 'cc' else None, text=True, capture_output=True,
+                          env={**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(tmp_path)})
+
+
+@pytest.mark.parametrize('text', [
+    'commit はしない。\n## 検査の変異確認: 次を実際に当てて赤になることを確かめる',
+    '代表3件の破壊確認を報告。commit しない。',
+    'commit 禁止。緑のまま残ったものが1件でもあれば完了にしない。',
+    '変異は試した後に必ず戻す。\ncommit を禁止する。',
+])
+def test_negative_text_commit_ban_with_mutation(tmp_path, text):
+    result = gate(tmp_path, text)
+    assert result.returncode == 2 and 'commit 禁止と両立しません' in result.stderr
+
+
+@pytest.mark.parametrize('text', [
+    '意味のある単位ごとに commit する。変異確認をして報告する。',
+    'commit はしない。今回は変異確認をしない。緑のまま残ったものは無い。',
+    'commit はしない。変異確認は頭が後で行う。',
+    'commit はしない。\n削ってはいけないもの: 変異確認',
+    'commit はしない。変異確認は一時コピーで回す。',
+    'commit はしない。CASES を足す（変異確認）。python3 scripts/verification/x-mutations.py',
+])
+def test_positive_text_passes(tmp_path, text):
+    result = gate(tmp_path, text)
+    assert result.returncode == 0, result.stderr
+
+
+def test_cc_reference_path(tmp_path):
+    (tmp_path / 'there.md').write_text('x')
+    place = f'作業場所: {tmp_path}（枝 x）\n'
+    for text in (place + '参照: docs/none.md', '参照: /nonexistent/none.md'):
+        result = gate(tmp_path, text, 'cc')
+        assert result.returncode == 2 and 'none.md' in result.stderr and '作る:' in result.stderr
+    for text in (place + '参照: there.md', '参照: docs/none.md', place + '作る: docs/none.md'):
+        result = gate(tmp_path, text, 'cc')
+        assert result.returncode == 0, result.stderr
