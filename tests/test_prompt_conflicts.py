@@ -199,7 +199,7 @@ def test_negative_text_commit_ban_with_mutation(tmp_path, text):
 
 @pytest.mark.parametrize('text', [
     '意味のある単位ごとに commit する。変異確認をして報告する。',
-    'commit はしない。今回は変異確認をしない。緑のまま残ったものは無い。',
+    'commit はしない。今回は変異確認をしない。\n緑のまま残ったものが1件でもあれば完了にしない。',
     'commit はしない。変異確認は頭が後で行う。',
     'commit はしない。\n削ってはいけないもの: 変異確認',
     'commit はしない。変異確認は一時コピーで回す。',
