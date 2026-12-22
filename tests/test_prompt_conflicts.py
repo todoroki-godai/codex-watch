@@ -204,6 +204,7 @@ def test_negative_text_commit_ban_with_mutation(tmp_path, text):
     'commit はしない。\n削ってはいけないもの: 変異確認',
     'commit はしない。変異確認は一時コピーで回す。',
     'commit はしない。変異確認の結果を参照する。',
+    'commit しない。変異確認の結果を参照して、作業結果を報告する。',
     'commit はしない。赤にならないなら緑のまま残ったとして報告する。',
 ])
 def test_positive_text_passes(tmp_path, text):
