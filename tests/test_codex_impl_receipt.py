@@ -475,3 +475,65 @@ def test_reference_check_failure_passes_and_closed_variant_is_caught(check, docs
     assert text.count(BOOM[0]) == 1 and text.count(FAIL_CLOSED[0]) == 1
     closed = check(body, helper_program=text.replace(BOOM[0], BOOM[1]).replace(*FAIL_CLOSED))
     assert closed.returncode == 2
+
+
+CHECK_BODY = PATH_BASE + '参照: docs/d.md\n'
+
+
+@pytest.fixture
+def check_only(tmp_path):
+    """Real launcher with --check against a real linked worktree; a fake codex proves nothing launches."""
+    import shutil
+    repo, work, state = tmp_path / 'repo', tmp_path / 'work', tmp_path / 'state'
+    g = ['git', '-c', 'user.email=a@b', '-c', 'user.name=t']
+    repo.mkdir()
+    subprocess.run(g + ['init', '-q', str(repo)], check=True)
+    subprocess.run(g + ['-C', str(repo), 'commit', '-q', '--allow-empty', '-m', 'i'], check=True)
+    subprocess.run(g + ['-C', str(repo), 'worktree', 'add', '-q', '-b', 'w', str(work)], check=True)
+    (work / 'docs').mkdir()
+    (work / 'docs/d.md').write_text('x')
+    (work / 'node_modules/p').mkdir(parents=True)
+    fake = tmp_path / 'fake'
+    fake.mkdir()
+    (fake / 'codex').write_text('#!/bin/sh\necho UNEXPECTED_CLI >&2\nexit 99\n')
+    (fake / 'codex').chmod(0o755)
+    tree = tmp_path / 'tree'
+    for sub in ('bin', 'lib'):
+        shutil.copytree(ROOT / sub, tree / sub, ignore=shutil.ignore_patterns('__pycache__', '*.bak*'))
+
+    def run(body, *, mutation=None, args=('--check',)):
+        launcher = tree / 'bin/codex-impl'
+        text = (ROOT / 'bin/codex-impl').read_text()
+        if mutation:
+            assert text.count(mutation[0]) == 1, 'mutation must apply exactly once'
+            text = text.replace(*mutation)
+        launcher.write_text(text)
+        prompt = tmp_path / 'p.md'
+        prompt.write_text(body)
+        r = subprocess.run(['bash', str(launcher), *args, str(work), str(prompt)],
+                           env={**os.environ, 'HOME': str(tmp_path), 'CODEX_WATCH_DIR': str(state), 'CODEX_SUMMARY': '#120 check',
+                                'PATH': f'{fake}:{os.environ["PATH"]}'}, text=True, capture_output=True, timeout=30)
+        assert 'UNEXPECTED_CLI' not in r.stderr
+        assert not (state.exists() and list(state.glob('*.state')))
+        return r
+    run.work = work
+    return run
+
+
+def test_check_mode(check_only):
+    ok = check_only(CHECK_BODY)
+    assert ok.returncode == 0 and '起動していません' in ok.stdout
+    bad = check_only(PATH_BASE + '参照: docs/none.md\n')
+    assert bad.returncode == 2 and 'docs/none.md' in bad.stderr
+    __import__('shutil').rmtree(check_only.work / 'node_modules')
+    assert check_only(CHECK_BODY).returncode == 4
+
+
+@pytest.mark.parametrize('old,new', [
+    ("if [[ -n \"$CHECK_ONLY\" ]]; then echo", "if false; then echo"),
+    ("then CHECK_ONLY=1; shift; fi", "then CHECK_ONLY=1; fi"),
+    ("CHECK_ONLY=1; shift", "CHECK_ONLY=; shift"),
+])
+def test_check_mode_mutations(check_only, old, new):
+    assert check_only(CHECK_BODY).returncode == 0
+    assert check_only(CHECK_BODY, mutation=(old, new)).returncode != 0
