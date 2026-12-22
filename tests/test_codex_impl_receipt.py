@@ -432,7 +432,7 @@ def docs(tmp_path):
 
 @pytest.mark.parametrize('line', [
     '参照: {t}/docs/d.md', '見本: docs/d.md', '使う保存物: docs/d.md:12-30', '使う保存物: 保存物なし（見た場所）',
-    '参照: https://example.com/a/b.md', '参照: docs/*.md', '参照: 既存/新規',
+    '参照: https://example.com/a/b.md', '参照: docs/*.md', '参照: 既存/新規', '参照: 日本語/none.md', '参照: 設計書docs/none.md', '参照: .md と rev.15',
     '作る: {t}/new/file.py', '本文に {t}/new/file.py と書いただけ',
 ])
 def test_reference_paths_positive(check, docs, line):
@@ -444,7 +444,7 @@ def test_reference_paths_positive(check, docs, line):
 @pytest.mark.parametrize('line,missing', [
     ('参照: {t}/no/a.md', '/no/a.md'), ('見本: docs/none.md', 'docs/none.md'), ('使う保存物: ~/no-such-dir-xyz/a.json', '~/no-such-dir-xyz/a.json'),
     ('参照: `docs/none.md`', 'docs/none.md'), ('参照: 「docs/none.md」', 'docs/none.md'), ('  参照: docs/none.md', 'docs/none.md'),
-    ('- **見本**: docs/none.md:12', 'docs/none.md'), ('参照：docs/none.md', 'docs/none.md'), ('1. 参照ファイル: docs/none.md。', 'docs/none.md'),
+    ('- **見本**: docs/none.md:12', 'docs/none.md'), ('参照：docs/none.md', 'docs/none.md'), ('参照: none.md', 'none.md'), ('参照: docs/none-dir/', 'docs/none-dir/'), ('参考: docs/none.md', 'docs/none.md'), ('1. 参照ファイル: docs/none.md。', 'docs/none.md'),
 ])
 def test_reference_paths_negative_and_evasions(check, docs, line, missing):
     r = check(PATH_BASE + line.format(t=docs) + '\n')
@@ -455,6 +455,10 @@ def test_reference_paths_negative_and_evasions(check, docs, line, missing):
     (EXISTS, 'if False:', '参照: docs/none.md\n', 71),
     (IS_REF, 'is_ref = False', '参照: docs/none.md\n', 71),
     (RESOLVE, 'path', '参照: docs/d.md\n', 2),
+    ('or FILE_EXT.search(token)', 'or False', '参照: none.md\n', 71),
+    ('if next_to_text or', 'if False or', '参照: 日本語/none.md\n', 2),
+    ('参照資料|参照|参考|', '参照資料|参照|', '参考: docs/none.md\n', 71),
+    ('or token.endswith(\'/\') or', 'or', '参照: docs/none-dir/\n', 71),
 ])
 def test_reference_paths_mutations(check, docs, old, new, body, code):
     base = check(PATH_BASE + body)

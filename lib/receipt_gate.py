@@ -159,18 +159,21 @@ def design_review_error(body, state_dir):
         return '設計レビュー: 報告の1行目が「実装着手可」ではありません。'
     return ''
 
-REF_LINE = re.compile(r'^[\s>*+\-・]*(?:\d+[.)]\s*)?[「『\[【(（`]?(?:参照資料|参照|見本|使う保存物)[^:：\n]{0,12}[:：]')
+REF_LINE = re.compile(r'^[\s>*+\-・]*(?:\d+[.)]\s*)?[「『\[【(（`]?(?:参照資料|参照|参考|見本|使う保存物)[^:：\n]{0,12}[:：]')
 PATH_TOKEN = re.compile(r'[A-Za-z0-9_.~/@+\-*?\[\]{}]+')
+FILE_EXT = re.compile(r'(?:^|/)[^/.][^/]*\.(?:md|txt|jsonl?|py|sh|tsx?|m?js|html|csv|tsv|ya?ml|sql|pdf|xlsx?|zip|toml|log|png|jpe?g|webp)$')
 
 
 def referenced_paths(line):
-    """Absolute, ~/ and ./ paths, or relative paths with an extension, from one line."""
-    found = []
-    for token in PATH_TOKEN.findall(re.sub(r'\w+://\S+', ' ', line)):
-        token = token.rstrip('.')
-        if any(c in token for c in '*?[]{}') or '/' not in token or token.endswith('/'):
-            continue
-        if token.startswith(('/', '~/', './', '../')) or re.search(r'\.[A-Za-z0-9]{1,6}$', token):
+    """Absolute, ~/ and ./ paths, trailing-slash directories and files with a known extension, from one line."""
+    text, found = re.sub(r'\w+://\S+', ' ', line), []
+    for m in PATH_TOKEN.finditer(text):
+        token = m.group().rstrip('.')
+        next_to_text = [c for c in (text[m.start() - 1:m.start()] if m.start() else '', text[m.end():m.end() + 1])
+                        if c.isalnum() and not c.isascii()]
+        if next_to_text or any(c in token for c in '*?[]{}') or not re.search(r'[A-Za-z0-9]', token):
+            continue  # 日本語に接した断片・glob・英数字なしは、どこからが道筋か決められないので見ない
+        if token.startswith(('/', '~/', './', '../')) or token.endswith('/') or FILE_EXT.search(token):
             found.append(token)
     return found
 
