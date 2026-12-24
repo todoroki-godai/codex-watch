@@ -12,7 +12,7 @@
 #   - 完了判定はプロセス終了と報告の終端マーカーの両方。log の中身だけで判定しない
 #
 # 安全ガード: 対象が linked worktree でない場合（= 共有 checkout / main 作業コピー）は拒否する。
-#   共有 checkout はユーザーの実行環境そのもの（~/.claude/decisions/live-checkout-guard.md）で、
+#   共有 checkout はユーザーの実行環境そのもの（evolve-anything の .claude/rules/live-checkout-guard.md）で、
 #   ここを書き換えるとレビュー未了のコードが即座に本番稼働する。
 #   意図的に無効化する場合のみ CODEX_IMPL_ALLOW_MAIN=1 を明示する。
 #
