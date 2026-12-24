@@ -18,7 +18,7 @@
 #   文字列の形で「これは実ヘッダーだ」と同定する方式は、レビュー側で
 #   `extract_codex_log_header tests/test_codex_model_effort.py`（ログでも codex の
 #   出力でもない任意のテキストファイル）に値を返させることが実際に構成された
-#   （＝文字列の形による同定は実効値の保証にならない。~/.claude/rules/
+#   （＝文字列の形による同定は実効値の保証にならない。~/.claude/decisions/
 #   verify-checks-by-breaking.md・PJ no-denylist-checks.md と同型の限界）。
 #   これ以上「もう一段厳密にする」パッチを重ねず、次の3点で機構を増やさずに縮小した:
 #     ① **呼び出し側の表示から「実効値」という言い切りを外す**（codex-status /
