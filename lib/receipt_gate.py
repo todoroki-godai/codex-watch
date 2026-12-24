@@ -240,7 +240,7 @@ def run(args, *, header=None):
     elif source[0].startswith('レビュー'):
         match = re.search(r'Should', body, re.IGNORECASE)
         if match:
-            reason = 'レビュー由来の直しには [Must] だけを入れる。[Should] は依頼文から外して別課題の候補として頭の報告に並べる（~/.claude/rules/review-receipt.md）。語で見ているだけ・言い換えは通る'
+            reason = 'レビュー由来の直しには [Must] だけを入れる。[Should] は依頼文から外して別課題の候補として頭の報告に並べる（~/.claude/decisions/review-receipt.md）。語で見ているだけ・言い換えは通る'
         elif any(len(fields[key]) != 1 or not fields[key][0] for key in fields if key != '直しの出所'):
             reason = 'レビューの直しには、空でない受領の3行がそれぞれ1行必要です。'
     if not reason:
@@ -297,7 +297,7 @@ def run(args, *, header=None):
     if reason.startswith('出所を「レビュー…」'):
         reason += '調査・集計・下書きなど直しでない依頼なら、該当する語を言い換え、受領の行は書かずに出し直してください。'
     print('拒否: ' + reason + """
-~/.claude/rules/review-receipt.md の3手順を、直しの依頼前に済ませてください:
+~/.claude/decisions/review-receipt.md の3手順を、直しの依頼前に済ませてください:
 ①起点からの累計と未追跡 ②各[Must]の危険の件数・母集団・取得日 ③足す前に7段。
 行頭・字下げなし・半角コロンで書く例:
 直しの出所: レビュー巡1（対象版・出所）
